@@ -52,3 +52,18 @@ Cette définition est commune aux continents. Chaque continent fournira séparé
 Le client utilise cette séquence pour présenter la progression. Le serveur reste l'autorité pour valider les actions, les besoins, les objets, les découvertes et la sauvegarde. La connexion à l'API du jeu n'est pas encore réalisée.
 
 Le calendrier d'Etheria utilise cinq cycles de vingt-quatre jours et ne possède pas de saisons calendaires.
+
+
+## Déplacement et animations du personnage
+
+Les fichiers `src/world/player-controller.ts` et `src/world/player-animation.ts` posent les contrôleurs réutilisables du personnage :
+
+- déplacement clavier relatif à l'orientation horizontale de la caméra (ZQSD/WASD et flèches) ;
+- course avec Maj ;
+- mise à jour de la cible OrbitControls pour suivre le personnage ;
+- résolution des déplacements obligatoirement déléguée à une collision fournie par le terrain réel ;
+- transitions entre clips immobile, marche, course et marche avec objet, uniquement lorsqu'un clip correspondant est fourni.
+
+Ces contrôleurs ne sont pas encore branchés dans `main.ts`. Le dépôt ne contient actuellement ni modèle personnage GLB, ni animation FBX, ni géométrie de collision validée. Les brancher avec un personnage ou un terrain fictif contredirait les contraintes du projet.
+
+Le rig du personnage existant doit être conservé. Le clip `walk_carry_loop_blender.fbx` ne sera ajouté qu'après récupération du fichier et vérification de sa compatibilité avec ce squelette ; le contrôleur ne remplace jamais automatiquement une animation absente par une autre.
