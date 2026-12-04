@@ -8,18 +8,12 @@ export type PlayerSpecialAction =
   | "sitting_talking"
   | "spell_idle"
   | "spell_shoot"
-  | "fatigued_or_injured_idle";
+  | "fatigued_idle"
+  | "injured_idle";
 
 export type PlayerAnimationId = PlayerAnimationState | PlayerSpecialAction;
+export type PlayerAnimationClips = Partial<Record<PlayerAnimationId, THREE.AnimationClip>>;
 
-export type PlayerAnimationClips = Partial<
-  Record<PlayerAnimationId, THREE.AnimationClip>
->;
-
-/**
- * Plays clips on the supplied existing character hierarchy and skeleton.
- * Missing movement clips are never substituted by unrelated special actions.
- */
 export class PlayerAnimationController {
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<PlayerAnimationId, THREE.AnimationAction>();
@@ -32,34 +26,22 @@ export class PlayerAnimationController {
     private readonly crossFadeSeconds = 0.16,
   ) {
     this.mixer = new THREE.AnimationMixer(characterRoot);
-
     const ids: PlayerAnimationId[] = [
-      "idle",
-      "walk",
-      "run",
-      "walk_carry",
-      "jump",
-      "push",
-      "sitting_idle",
-      "sitting_talking",
-      "spell_idle",
-      "spell_shoot",
-      "fatigued_or_injured_idle",
+      "idle", "walk", "run", "walk_carry", "jump", "push",
+      "sitting_idle", "sitting_talking", "spell_idle", "spell_shoot",
+      "fatigued_idle", "injured_idle",
     ];
 
     for (const id of ids) {
       const clip = clips[id];
       if (!clip) continue;
-
       const action = this.mixer.clipAction(clip);
       action.setLoop(THREE.LoopRepeat, Infinity);
       action.clampWhenFinished = false;
-
       if (id === "spell_shoot") {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
       }
-
       this.actions.set(id, action);
     }
   }
@@ -68,15 +50,13 @@ export class PlayerAnimationController {
     return this.activate(state);
   }
 
-  /** Special actions are explicit and are never selected by movement input. */
+  /** Special actions and physical conditions are explicit, never movement fallbacks. */
   playSpecialAction(state: PlayerSpecialAction): boolean {
     return this.activate(state);
   }
 
   stopSpecialAction(): void {
-    if (this.activeState === null || ["idle", "walk", "run", "walk_carry"].includes(this.activeState)) {
-      return;
-    }
+    if (this.activeState === null || ["idle", "walk", "run", "walk_carry"].includes(this.activeState)) return;
     this.activeAction?.fadeOut(this.crossFadeSeconds);
     this.activeAction = null;
     this.activeState = null;
@@ -107,14 +87,9 @@ export class PlayerAnimationController {
       return false;
     }
     if (this.activeState === state) return true;
-
     nextAction.reset().play();
-    if (this.activeAction) {
-      nextAction.crossFadeFrom(this.activeAction, this.crossFadeSeconds, true);
-    } else {
-      nextAction.fadeIn(this.crossFadeSeconds);
-    }
-
+    if (this.activeAction) nextAction.crossFadeFrom(this.activeAction, this.crossFadeSeconds, true);
+    else nextAction.fadeIn(this.crossFadeSeconds);
     this.activeAction = nextAction;
     this.activeState = state;
     return true;
