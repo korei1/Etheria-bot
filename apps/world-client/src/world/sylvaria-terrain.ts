@@ -780,12 +780,7 @@ function createWildflowers(seed: number): THREE.Group {
   const centers = new THREE.InstancedMesh(centerGeometry, centerMaterial, 560);
   const dummy = new THREE.Object3D();
   const palette = ["#eee8d8", "#e7d9a8", "#d9c6d5", "#e2bdb0"];
-  const petalMaterials = palette.map((color) => new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.88,
-    side: THREE.DoubleSide,
-  }));
-  const petalMeshes = petalMaterials.map((material) => new THREE.InstancedMesh(petalGeometry, material, 560 * 5));
+  const petals = new THREE.InstancedMesh(petalGeometry, petalMaterial, 560 * 5);
   let flowerCount = 0;
   let petalCount = 0;
 
@@ -809,7 +804,8 @@ function createWildflowers(seed: number): THREE.Group {
     dummy.updateMatrix();
     stems.setMatrixAt(flowerCount, dummy.matrix);
 
-    const flowerType = Math.floor(hash(index, seed, 29) * petalMeshes.length);
+    const flowerType = Math.floor(hash(index, seed, 29) * palette.length);
+    const petalColor = new THREE.Color(palette[flowerType]);
     for (let petal = 0; petal < 5; petal += 1) {
       const angle = (petal / 5) * Math.PI * 2 + hash(index, seed, petal + 31) * 0.18;
       const radius = 0.055 * scale;
@@ -821,7 +817,8 @@ function createWildflowers(seed: number): THREE.Group {
       dummy.rotation.set(0.12, -angle, (hash(index, seed, petal + 41) - 0.5) * 0.25);
       dummy.scale.set(0.052 * scale, 0.018 * scale, 0.028 * scale);
       dummy.updateMatrix();
-      petalMeshes[flowerType].setMatrixAt(petalCount, dummy.matrix);
+      petals.setMatrixAt(petalCount, dummy.matrix);
+      petals.setColorAt(petalCount, petalColor);
       petalCount += 1;
     }
     dummy.position.set(x, groundY + stemHeight + 0.012 * scale, z);
@@ -835,12 +832,10 @@ function createWildflowers(seed: number): THREE.Group {
   centers.count = flowerCount;
   stems.instanceMatrix.needsUpdate = true;
   centers.instanceMatrix.needsUpdate = true;
-  group.add(stems, centers);
-  for (const mesh of petalMeshes) {
-    mesh.count = petalCount;
-    mesh.instanceMatrix.needsUpdate = true;
-    group.add(mesh);
-  }
+  petals.count = petalCount;
+  petals.instanceMatrix.needsUpdate = true;
+  if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
+  group.add(stems, centers, petals);
   return group;
 }
 
