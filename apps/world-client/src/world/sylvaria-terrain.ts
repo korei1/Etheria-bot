@@ -1,0 +1,304 @@
+import * as THREE from "three";
+import { createHeightfieldTerrain } from "./terrain";
+
+const WORLD_SIZE = 160;
+const TERRAIN_SEGMENTS = 220;
+const TREE_COUNT = 92;
+
+function hash(x: number, z: number, seed: number): number {
+  const value = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
+  return value - Math.floor(value);
+}
+
+function smooth(value: number): number {
+  return value * value * (3 - 2 * value);
+}
+
+function valueNoise(x: number, z: number, seed: number): number {
+  const x0 = Math.floor(x);
+  const z0 = Math.floor(z);
+  const tx = smooth(x - x0);
+  const tz = smooth(z - z0);
+  const a = hash(x0, z0, seed);
+  const b = hash(x0 + 1, z0, seed);
+  const c = hash(x0, z0 + 1, seed);
+  const d = hash(x0 + 1, z0 + 1, seed);
+  const top = THREE.MathUtils.lerp(a, b, tx);
+  const bottom = THREE.MathUtils.lerp(c, d, tx);
+  return THREE.MathUtils.lerp(top, bottom, tz) * 2 - 1;
+}
+
+function fbm(x: number, z: number, seed: number): number {
+  let total = 0;
+  let amplitude = 0.55;
+  let frequency = 1;
+  let normalizer = 0;
+
+  for (let octave = 0; octave < 5; octave += 1) {
+    total += valueNoise(x * frequency, z * frequency, seed + octave * 19) * amplitude;
+    normalizer += amplitude;
+    amplitude *= 0.5;
+    frequency *= 2.03;
+  }
+
+  return total / normalizer;
+}
+
+/**
+ * Relief de base de Sylvaria : ondulations naturelles et vallonnements doux.
+ * Il s'agit d'une base de travail procédurale, pas d'une carte géographique
+ * définitive. Aucun lieu nommé, cours d'eau, falaise ou camp n'est positionné ici.
+ */
+function sampleRelief(x: number, z: number): number {
+  const warpX = fbm(x * 1.7 + 8, z * 1.7 - 3, 11) * 0.22;
+  const warpZ = fbm(x * 1.7 - 5, z * 1.7 + 6, 29) * 0.22;
+  const broad = fbm((x + warpX) * 2.15, (z + warpZ) * 2.15, 41);
+  const rolling = fbm((x + warpX) * 5.2, (z + warpZ) * 5.2, 73);
+  const fine = fbm(x * 13.5, z * 13.5, 101);
+  return broad * 4.8 + rolling * 1.15 + fine * 0.22;
+}
+
+function createGroundTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+
+  if (!context) {
+    throw new Error("Impossible de créer la texture du sol de Sylvaria.");
+  }
+
+  const image = context.createImageData(size, size);
+  const palette = [
+    [67, 83, 57],
+    [78, 91, 61],
+    [91, 99, 67],
+    [105, 99, 70],
+    [58, 76, 54],
+  ];
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = x / size;
+      const v = y / size;
+      const large = fbm(u * 7, v * 7, 13);
+      const medium = fbm(u * 29, v * 29, 37);
+      const grain = hash(x, y, 59) * 2 - 1;
+      const blend = THREE.MathUtils.clamp((large * 0.65 + medium * 0.27 + grain * 0.08 + 1) / 2, 0, 0.999);
+      const paletteIndex = Math.floor(blend * palette.length);
+      const nextIndex = Math.min(paletteIndex + 1, palette.length - 1);
+      const amount = blend * palette.length - paletteIndex;
+      const colorA = palette[paletteIndex];
+      const colorB = palette[nextIndex];
+      const offset = (y * size + x) * 4;
+
+      for (let channel = 0; channel < 3; channel += 1) {
+        const base = THREE.MathUtils.lerp(colorA[channel], colorB[channel], amount);
+        image.data[offset + channel] = THREE.MathUtils.clamp(base + grain * 7, 0, 255);
+      }
+      image.data[offset + 3] = 255;
+    }
+  }
+
+  context.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(5, 5);
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeometry {
+  const geometry = new THREE.SphereGeometry(1, 24, 18);
+  const position = geometry.getAttribute("position");
+
+  for (let index = 0; index < position.count; index += 1) {
+    const x = position.getX(index);
+    const y = position.getY(index);
+    const z = position.getZ(index);
+    const irregularity =
+      1 +
+      Math.sin(x * 8 + seed) * 0.035 +
+      Math.cos(z * 11 - seed * 0.7) * 0.035 +
+      Math.sin((x + z) * 14 + seed * 1.3) * 0.022;
+
+    let taper = 1;
+    if (conifer) {
+      const vertical = (y + 1) * 0.5;
+      taper = 1.02 - vertical * 0.72;
+    }
+
+    position.setXYZ(
+      index,
+      x * irregularity * taper,
+      y * irregularity,
+      z * irregularity * taper,
+    );
+  }
+
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createTree(
+  seed: number,
+  height: number,
+  conifer: boolean,
+  leafMaterial: THREE.MeshStandardMaterial,
+  trunkMaterial: THREE.MeshStandardMaterial,
+): THREE.Group {
+  const tree = new THREE.Group();
+  const trunkHeight = height * 0.58;
+  const trunkGeometry = new THREE.CylinderGeometry(
+    height * 0.018,
+    height * 0.043,
+    trunkHeight,
+    10,
+    5,
+  );
+  const trunkPosition = trunkGeometry.getAttribute("position");
+
+  for (let index = 0; index < trunkPosition.count; index += 1) {
+    const x = trunkPosition.getX(index);
+    const y = trunkPosition.getY(index);
+    const z = trunkPosition.getZ(index);
+    const bend = Math.sin((y / trunkHeight + 0.5) * 2.1 + seed) * height * 0.012;
+    trunkPosition.setXYZ(index, x + bend, y, z + Math.cos(seed) * bend * 0.35);
+  }
+
+  trunkGeometry.computeVertexNormals();
+  const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
+  trunk.position.y = trunkHeight * 0.5;
+  trunk.castShadow = true;
+  trunk.receiveShadow = true;
+  tree.add(trunk);
+
+  const canopy = new THREE.Mesh(
+    createCanopyGeometry(seed, conifer),
+    leafMaterial,
+  );
+  canopy.scale.set(
+    height * (conifer ? 0.34 : 0.42),
+    height * (conifer ? 0.49 : 0.37),
+    height * (conifer ? 0.34 : 0.42),
+  );
+  canopy.position.y = trunkHeight + height * 0.22;
+  canopy.castShadow = true;
+  canopy.receiveShadow = true;
+  tree.add(canopy);
+
+  if (!conifer) {
+    const upperCanopy = new THREE.Mesh(
+      createCanopyGeometry(seed + 17, false),
+      leafMaterial,
+    );
+    upperCanopy.scale.set(height * 0.27, height * 0.25, height * 0.29);
+    upperCanopy.position.set(height * 0.12, trunkHeight + height * 0.43, -height * 0.06);
+    upperCanopy.castShadow = true;
+    tree.add(upperCanopy);
+  }
+
+  return tree;
+}
+
+function createForest(seed: number): THREE.Group {
+  const forest = new THREE.Group();
+  forest.name = "Sylvaria_Organic_Forest";
+
+  const leafMaterials = [
+    new THREE.MeshStandardMaterial({ color: "#526d43", roughness: 0.96 }),
+    new THREE.MeshStandardMaterial({ color: "#60794a", roughness: 0.96 }),
+    new THREE.MeshStandardMaterial({ color: "#465f3d", roughness: 0.98 }),
+    new THREE.MeshStandardMaterial({ color: "#718052", roughness: 0.96 }),
+  ];
+  const trunkMaterial = new THREE.MeshStandardMaterial({
+    color: "#594638",
+    roughness: 1,
+  });
+
+  const spacing = 12;
+  let treeIndex = 0;
+
+  for (let z = -WORLD_SIZE / 2 + 5; z < WORLD_SIZE / 2 - 5; z += spacing) {
+    for (let x = -WORLD_SIZE / 2 + 5; x < WORLD_SIZE / 2 - 5; x += spacing) {
+      const jitterX = (hash(treeIndex, seed, 3) - 0.5) * 8;
+      const jitterZ = (hash(treeIndex, seed, 7) - 0.5) * 8;
+      const worldX = x + jitterX;
+      const worldZ = z + jitterZ;
+      const normalizedX = worldX / WORLD_SIZE;
+      const normalizedZ = worldZ / WORLD_SIZE;
+      const groundY = sampleRelief(normalizedX, normalizedZ);
+      const slopeX = sampleRelief(normalizedX + 0.006, normalizedZ) - groundY;
+      const slopeZ = sampleRelief(normalizedX, normalizedZ + 0.006) - groundY;
+      const slope = Math.hypot(slopeX, slopeZ);
+
+      if (hash(treeIndex, seed, 13) > 0.78 || slope > 0.42) {
+        treeIndex += 1;
+        continue;
+      }
+
+      const conifer = hash(treeIndex, seed, 19) > 0.58;
+      const height = 5.2 + hash(treeIndex, seed, 23) * 3.8;
+      const materialIndex = Math.floor(hash(treeIndex, seed, 31) * leafMaterials.length);
+      const tree = createTree(
+        treeIndex + seed,
+        height,
+        conifer,
+        leafMaterials[materialIndex],
+        trunkMaterial,
+      );
+      tree.position.set(worldX, groundY - 0.15, worldZ);
+      tree.rotation.y = hash(treeIndex, seed, 43) * Math.PI * 2;
+      const scale = 0.78 + hash(treeIndex, seed, 47) * 0.42;
+      tree.scale.setScalar(scale);
+      forest.add(tree);
+      treeIndex += 1;
+    }
+  }
+
+  return forest;
+}
+
+export function createSylvariaTerrain(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "Sylvaria_Environment_Base";
+
+  const sampleCount = (TERRAIN_SEGMENTS + 1) ** 2;
+  const heights = new Float32Array(sampleCount);
+
+  for (let z = 0; z <= TERRAIN_SEGMENTS; z += 1) {
+    for (let x = 0; x <= TERRAIN_SEGMENTS; x += 1) {
+      const normalizedX = x / TERRAIN_SEGMENTS - 0.5;
+      const normalizedZ = z / TERRAIN_SEGMENTS - 0.5;
+      heights[z * (TERRAIN_SEGMENTS + 1) + x] = sampleRelief(normalizedX, normalizedZ);
+    }
+  }
+
+  const groundTexture = createGroundTexture();
+  const groundMaterial = new THREE.MeshStandardMaterial({
+    map: groundTexture,
+    bumpMap: groundTexture,
+    bumpScale: 0.12,
+    roughness: 0.98,
+    metalness: 0,
+  });
+
+  const terrain = createHeightfieldTerrain(
+    {
+      width: WORLD_SIZE,
+      depth: WORLD_SIZE,
+      segmentsX: TERRAIN_SEGMENTS,
+      segmentsZ: TERRAIN_SEGMENTS,
+      heights,
+    },
+    groundMaterial,
+  );
+  terrain.name = "Sylvaria_Natural_Rolling_Terrain";
+  group.add(terrain);
+  group.add(createForest(307));
+
+  return group;
+}
