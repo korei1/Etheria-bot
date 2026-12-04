@@ -34,10 +34,19 @@ La fondation comprend :
 - éclairage et brume atmosphérique ;
 - profil de données de Sylvaria basé sur les environnements, la végétation et l'hydrographie déjà validés ;
 - chargement d'une scène GLB via `GLTFLoader` ;
-- repères techniques activables avec `?debug`.
+- repères techniques activables avec `?debug` ;
+- contrat de présentation de l'exploration initiale commune aux continents.
 
 Le modèle `public/assets/worlds/sylvaria/sylvaria.glb` n'est pas encore fourni. En son absence, le client reste volontairement sans terrain ni décor fictif. La géographie et la composition spatiale devront être construites à partir de références validées.
 
 Aucun contenu concret n'est préchargé dans le profil : les noms de cours d'eau et de lacs sont des données canoniques, pas des coordonnées ni des placements sur une carte.
+
+## Exploration initiale commune
+
+Le fichier `src/world/initial-exploration.ts` décrit l'ordre des scènes et les actions d'entrée de la première exploration. Il reprend les identifiants du service serveur existant `src/modules/exploration/initial-exploration-service.ts`.
+
+Cette définition est commune aux continents. Chaque continent fournira séparément ses propres assets de scène via `InitialExplorationEnvironmentAssets`. Le contrat ne place aucun élément dans l'espace et ne fabrique pas de relief, de chemin ou de décor.
+
+Le client utilise cette séquence pour présenter la progression. Le serveur reste l'autorité pour valider les actions, les besoins, les objets, les découvertes et la sauvegarde. La connexion à l'API du jeu n'est pas encore réalisée.
 
 Le calendrier d'Etheria utilise cinq cycles de vingt-quatre jours et ne possède pas de saisons calendaires.
