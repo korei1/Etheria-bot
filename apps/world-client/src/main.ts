@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { createWorldScene, loadWorldModel } from "./world/world-scene";
+import { sylvariaProfile } from "./world/sylvaria-profile";
 import "./styles.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#world-canvas");
@@ -9,8 +11,7 @@ if (!canvas || !status) {
   throw new Error("Éléments HTML requis introuvables pour initialiser Etheria.");
 }
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color("#101914");
+const { scene } = createWorldScene();
 
 const camera = new THREE.PerspectiveCamera(
   55,
@@ -19,7 +20,7 @@ const camera = new THREE.PerspectiveCamera(
   2_000,
 );
 camera.position.set(7, 5, 9);
-camera.lookAt(0, 0, 0);
+camera.lookAt(0, 1, 0);
 
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -32,24 +33,19 @@ renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
-
-const hemisphereLight = new THREE.HemisphereLight("#dce9df", "#26352d", 1.8);
-scene.add(hemisphereLight);
-
-const keyLight = new THREE.DirectionalLight("#fff1d8", 2.2);
-keyLight.position.set(8, 12, 6);
-scene.add(keyLight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.minDistance = 2;
-controls.maxDistance = 80;
+controls.maxDistance = 120;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.target.set(0, 1, 0);
 controls.update();
 
-// Helpers réservés à l'inspection technique : ils ne représentent pas le décor canonique.
+// Repères techniques uniquement, activés avec ?debug.
 if (new URLSearchParams(window.location.search).has("debug")) {
   const grid = new THREE.GridHelper(40, 40, "#789080", "#35483d");
   grid.position.y = -0.02;
@@ -64,7 +60,6 @@ let isDisposed = false;
 function resize(): void {
   const width = window.innerWidth;
   const height = window.innerHeight;
-
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   renderer.setSize(width, height, false);
@@ -73,8 +68,6 @@ function resize(): void {
 
 function render(): void {
   if (isDisposed) return;
-
-  // Le delta est conservé pour les futurs systèmes animés, sans simuler de gameplay ici.
   clock.getDelta();
   controls.update();
   renderer.render(scene, camera);
@@ -82,8 +75,17 @@ function render(): void {
 }
 
 window.addEventListener("resize", resize);
-status.textContent = "Moteur Three.js prêt. En attente des données et ressources du monde.";
+status.textContent = `${sylvariaProfile.displayName} · moteur 3D prêt. Chargement du décor validé…`;
 render();
+
+void loadWorldModel(scene, "/assets/worlds/sylvaria/sylvaria.glb")
+  .then(() => {
+    status.textContent = "Décor de Sylvaria chargé.";
+  })
+  .catch(() => {
+    status.textContent =
+      "Scène prête. Le modèle 3D validé de Sylvaria n'est pas encore installé.";
+  });
 
 function dispose(): void {
   isDisposed = true;
