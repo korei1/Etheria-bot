@@ -696,8 +696,12 @@ export function createSylvariaTerrain(): THREE.Group {
   const terrainPositions = terrainGeometry.getAttribute("position");
   const terrainNormals = terrainGeometry.getAttribute("normal");
   const terrainColors = new Float32Array(terrainPositions.count * 3);
-  const minHeight = Math.min(...Array.from(heights));
-  const maxHeight = Math.max(...Array.from(heights));
+  let minHeight = Number.POSITIVE_INFINITY;
+  let maxHeight = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < heights.length; index += 1) {
+    minHeight = Math.min(minHeight, heights[index]);
+    maxHeight = Math.max(maxHeight, heights[index]);
+  }
   const wetSoil = new THREE.Color("#71806a");
   const forestSoil = new THREE.Color("#a1a17a");
   const highGrass = new THREE.Color("#b1ad87");
