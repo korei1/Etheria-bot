@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { createWorldScene, loadWorldModel } from "./world/world-scene";
+import { createWorldScene } from "./world/world-scene";
+import { loadContinentEnvironment } from "./world/continent-environment";
 import { sylvariaProfile } from "./world/sylvaria-profile";
 import "./styles.css";
 
@@ -75,16 +76,21 @@ function render(): void {
 }
 
 window.addEventListener("resize", resize);
-status.textContent = `${sylvariaProfile.displayName} · moteur 3D prêt. Chargement du décor validé…`;
+status.textContent = `${sylvariaProfile.displayName} · moteur 3D prêt. Chargement de l'environnement…`;
+
 render();
 
-void loadWorldModel(scene, "/assets/worlds/sylvaria/sylvaria.glb")
-  .then(() => {
-    status.textContent = "Décor de Sylvaria chargé.";
+void loadContinentEnvironment(scene, {
+  continentId: sylvariaProfile.id,
+  displayName: sylvariaProfile.displayName,
+  modelUrl: "/assets/worlds/sylvaria/sylvaria.glb",
+})
+  .then((environment) => {
+    status.textContent = `${environment.displayName} · environnement chargé.`;
   })
   .catch(() => {
     status.textContent =
-      "Scène prête. Le modèle 3D validé de Sylvaria n'est pas encore installé.";
+      `Scène prête. Le modèle 3D validé de ${sylvariaProfile.displayName} n'est pas encore installé.`;
   });
 
 function dispose(): void {
