@@ -182,6 +182,42 @@ function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeome
   return geometry;
 }
 
+function createTaperedTube(
+  curve: THREE.CatmullRomCurve3,
+  segments: number,
+  radialSegments: number,
+  startRadius: number,
+  endRadius: number,
+): THREE.BufferGeometry {
+  const frames = curve.computeFrenetFrames(segments, false);
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments;
+    const point = curve.getPointAt(t);
+    const radius = THREE.MathUtils.lerp(startRadius, endRadius, Math.pow(t, 0.82));
+    for (let j = 0; j <= radialSegments; j += 1) {
+      const angle = (j / radialSegments) * Math.PI * 2;
+      const normal = frames.normals[i].clone().multiplyScalar(Math.cos(angle))
+        .addScaledVector(frames.binormals[i], Math.sin(angle));
+      const vertex = point.clone().addScaledVector(normal, radius);
+      positions.push(vertex.x, vertex.y, vertex.z);
+      if (i < segments && j < radialSegments) {
+        const a = i * (radialSegments + 1) + j;
+        const b = a + radialSegments + 1;
+        indices.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function createTree(
   seed: number,
   height: number,
@@ -190,117 +226,147 @@ function createTree(
   trunkMaterial: THREE.MeshStandardMaterial,
 ): THREE.Group {
   const tree = new THREE.Group();
-  const trunkHeight = height * 0.62;
-  const trunkGeometry = new THREE.CylinderGeometry(
-    height * 0.024,
-    height * 0.052,
-    trunkHeight,
-    16,
-    8,
-  );
+  const archetype = Math.abs(Math.floor(seed)) % 4;
+  const trunkHeight = height * (conifer ? 0.76 : 0.58 + (archetype === 1 ? 0.09 : 0));
+  const baseRadius = height * (archetype === 1 ? 0.043 : 0.052);
+  const topRadius = height * (conifer ? 0.012 : 0.019);
+  const trunkGeometry = new THREE.CylinderGeometry(topRadius, baseRadius, trunkHeight, 20, 12);
   const trunkPosition = trunkGeometry.getAttribute("position");
 
   for (let index = 0; index < trunkPosition.count; index += 1) {
     const x = trunkPosition.getX(index);
     const y = trunkPosition.getY(index);
     const z = trunkPosition.getZ(index);
-    const bend = Math.sin((y / trunkHeight + 0.5) * 2.1 + seed) * height * 0.012;
-    trunkPosition.setXYZ(index, x + bend, y, z + Math.cos(seed) * bend * 0.35);
+    const t = (y / trunkHeight) + 0.5;
+    const bend = Math.sin(t * 2.4 + seed * 0.17) * height * (0.008 + archetype * 0.002);
+    const sweep = Math.sin(t * 4.1 + seed) * height * 0.003;
+    trunkPosition.setXYZ(index, x + bend + sweep, y, z + Math.cos(seed * 0.11) * bend * 0.42);
   }
-
   trunkGeometry.computeVertexNormals();
-  trunkGeometry.computeBoundingBox();
-  trunkGeometry.computeBoundingSphere();
   const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
   trunk.position.y = trunkHeight * 0.5;
   trunk.castShadow = true;
   trunk.receiveShadow = true;
   tree.add(trunk);
 
+  // The main roots begin inside the root flare, then widen and settle into the soil.
   if (!conifer) {
-    const rootCount = 6 + Math.floor(hash(seed, 7, 31) * 4);
-    for (let rootIndex = 0; rootIndex < rootCount; rootIndex += 1) {
-      const angle = (rootIndex / rootCount) * Math.PI * 2 + hash(rootIndex, seed, 37) * 0.42;
-      const length = height * (0.09 + hash(rootIndex, seed, 41) * 0.075);
-      const radial = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-      const rootCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(radial.x * height * 0.012, height * 0.055, radial.z * height * 0.012),
-        new THREE.Vector3(radial.x * length * 0.35, height * 0.025, radial.z * length * 0.35),
-        new THREE.Vector3(radial.x * length * 0.78, height * 0.012, radial.z * length * 0.78),
-        new THREE.Vector3(radial.x * length, height * 0.006, radial.z * length),
+    const rootCount = 5 + Math.floor(hash(seed, 7, 31) * 4);
+    for (let i = 0; i < rootCount; i += 1) {
+      const angle = (i / rootCount) * Math.PI * 2 + hash(i, seed, 37) * 0.48;
+      const dx = Math.cos(angle);
+      const dz = Math.sin(angle);
+      const length = height * (0.105 + hash(i, seed, 41) * 0.075);
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(dx * baseRadius * 0.35, height * 0.105, dz * baseRadius * 0.35),
+        new THREE.Vector3(dx * baseRadius * 1.05, height * 0.066, dz * baseRadius * 1.05),
+        new THREE.Vector3(dx * length * 0.58, height * 0.026, dz * length * 0.58),
+        new THREE.Vector3(dx * length, height * 0.008, dz * length),
       ]);
-      const rootGeometry = new THREE.TubeGeometry(rootCurve, 10, height * 0.012, 7, false);
-      const root = new THREE.Mesh(rootGeometry, trunkMaterial);
+      const root = new THREE.Mesh(
+        createTaperedTube(curve, 14, 8, height * 0.027, height * 0.0022),
+        trunkMaterial,
+      );
       root.castShadow = true;
       root.receiveShadow = true;
       tree.add(root);
     }
+  }
 
-    // Branches emerge at different heights and angles, with thinner secondary
-    // forks instead of a bare trunk hidden beneath a single foliage blob.
-    const branchCount = 4 + Math.floor(hash(seed, 13, 53) * 3);
-    for (let branchIndex = 0; branchIndex < branchCount; branchIndex += 1) {
-      const angle = (branchIndex / branchCount) * Math.PI * 2 + hash(branchIndex, seed, 59) * 0.6;
-      const startY = trunkHeight * (0.42 + hash(branchIndex, seed, 61) * 0.42);
-      const branchLength = height * (0.16 + hash(branchIndex, seed, 67) * 0.09);
-      const direction = new THREE.Vector3(
-        Math.cos(angle) * branchLength,
-        branchLength * (0.34 + hash(branchIndex, seed, 71) * 0.24),
-        Math.sin(angle) * branchLength,
-      );
-      const start = new THREE.Vector3(0, startY, 0);
-      const end = start.clone().add(direction);
-      const midpoint = start.clone().lerp(end, 0.52).add(new THREE.Vector3(0, branchLength * 0.08, 0));
-      const curve = new THREE.CatmullRomCurve3([start, midpoint, end]);
-      const branch = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 8, height * 0.012, 6, false),
+  const branchCount = conifer ? 0 : (archetype === 1 ? 5 : 6 + Math.floor(hash(seed, 13, 53) * 3));
+  for (let i = 0; i < branchCount; i += 1) {
+    const angle = (i / branchCount) * Math.PI * 2 + hash(i, seed, 59) * 0.72;
+    const startY = trunkHeight * (0.46 + hash(i, seed, 61) * (archetype === 1 ? 0.43 : 0.38));
+    const length = height * (archetype === 1 ? 0.14 : 0.18 + hash(i, seed, 67) * 0.12);
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    const start = new THREE.Vector3(dx * topRadius * 0.35, startY, dz * topRadius * 0.35);
+    const end = new THREE.Vector3(dx * length, startY + length * (0.28 + hash(i, seed, 71) * 0.28), dz * length);
+    const middle = start.clone().lerp(end, 0.53);
+    middle.y += length * 0.1;
+    const branchCurve = new THREE.CatmullRomCurve3([start, middle, end]);
+    const branch = new THREE.Mesh(
+      createTaperedTube(branchCurve, 12, 7, height * 0.019, height * 0.0028),
+      trunkMaterial,
+    );
+    branch.castShadow = true;
+    branch.receiveShadow = true;
+    tree.add(branch);
+
+    // Fine twigs grow out of the parent branch instead of floating beside it.
+    for (let fork = 0; fork < 2; fork += 1) {
+      const t = 0.48 + fork * 0.22;
+      const forkStart = branchCurve.getPointAt(t);
+      const forkAngle = angle + (fork === 0 ? -0.72 : 0.72);
+      const forkEnd = forkStart.clone().add(new THREE.Vector3(
+        Math.cos(forkAngle) * length * 0.34,
+        length * (0.17 + fork * 0.045),
+        Math.sin(forkAngle) * length * 0.34,
+      ));
+      const forkCurve = new THREE.CatmullRomCurve3([
+        forkStart,
+        forkStart.clone().lerp(forkEnd, 0.55).add(new THREE.Vector3(0, length * 0.035, 0)),
+        forkEnd,
+      ]);
+      const twig = new THREE.Mesh(
+        createTaperedTube(forkCurve, 8, 6, height * 0.007, height * 0.0012),
         trunkMaterial,
       );
-      branch.castShadow = true;
-      branch.receiveShadow = true;
-      tree.add(branch);
-
-      if (branchIndex % 2 === 0) {
-        const twigStart = end.clone().multiplyScalar(0.82).add(start.clone().multiplyScalar(0.18));
-        const twigEnd = end.clone().add(new THREE.Vector3(
-          Math.cos(angle + 0.8) * branchLength * 0.38,
-          branchLength * 0.22,
-          Math.sin(angle + 0.8) * branchLength * 0.38,
-        ));
-        const twigCurve = new THREE.CatmullRomCurve3([twigStart, twigStart.clone().lerp(twigEnd, 0.55), twigEnd]);
-        const twig = new THREE.Mesh(
-          new THREE.TubeGeometry(twigCurve, 6, height * 0.0055, 5, false),
-          trunkMaterial,
-        );
-        twig.castShadow = true;
-        tree.add(twig);
-      }
+      twig.castShadow = true;
+      tree.add(twig);
     }
   }
 
-  const canopy = new THREE.Mesh(
-    createCanopyGeometry(seed, conifer),
-    leafMaterial,
-  );
-  canopy.scale.set(
-    height * (conifer ? 0.39 : 0.48),
-    height * (conifer ? 0.52 : 0.40),
-    height * (conifer ? 0.39 : 0.48),
-  );
-  canopy.position.y = trunkHeight + height * 0.22;
-  canopy.castShadow = true;
-  canopy.receiveShadow = true;
-  tree.add(canopy);
+  const canopyGeometry = createCanopyGeometry(seed, conifer);
+  const addCrown = (x: number, y: number, z: number, sx: number, sy: number, sz: number, rotation: number) => {
+    const crown = new THREE.Mesh(canopyGeometry, leafMaterial);
+    crown.position.set(x, y, z);
+    crown.scale.set(sx, sy, sz);
+    crown.rotation.y = rotation;
+    crown.castShadow = true;
+    crown.receiveShadow = true;
+    tree.add(crown);
+  };
 
-  if (!conifer) {
-    const upperCanopy = new THREE.Mesh(
-      createCanopyGeometry(seed + 17, false),
-      leafMaterial,
-    );
-    upperCanopy.scale.set(height * 0.27, height * 0.25, height * 0.29);
-    upperCanopy.position.set(height * 0.12, trunkHeight + height * 0.43, -height * 0.06);
-    upperCanopy.castShadow = true;
-    tree.add(upperCanopy);
+  if (conifer) {
+    // Layered, offset whorls give each conifer a readable tapered silhouette.
+    const tiers = 4 + (archetype % 2);
+    for (let tier = 0; tier < tiers; tier += 1) {
+      const t = tier / tiers;
+      const radius = height * (0.37 * (1 - t) + 0.045);
+      const y = trunkHeight * (0.35 + t * 0.82);
+      addCrown(
+        Math.sin(seed + tier * 1.7) * height * 0.018,
+        y,
+        Math.cos(seed * 0.7 + tier) * height * 0.018,
+        radius,
+        height * (0.19 + (1 - t) * 0.06),
+        radius * (0.94 + hash(tier, seed, 89) * 0.12),
+        hash(tier, seed, 97) * Math.PI,
+      );
+    }
+  } else if (archetype === 1) {
+    // A taller, narrower crown, like a mature straight-growing broadleaf.
+    addCrown(0, trunkHeight + height * 0.19, 0, height * 0.36, height * 0.42, height * 0.37, seed);
+    addCrown(height * 0.08, trunkHeight + height * 0.39, -height * 0.035, height * 0.25, height * 0.27, height * 0.26, seed + 2);
+  } else {
+    // Several overlapping crown lobes create an irregular, connected canopy.
+    const spread = archetype === 2 ? 0.55 : 0.48;
+    const lobeCount = archetype === 2 ? 5 : 4;
+    for (let lobe = 0; lobe < lobeCount; lobe += 1) {
+      const angle = (lobe / lobeCount) * Math.PI * 2 + hash(lobe, seed, 101) * 0.5;
+      const radius = height * spread * (0.27 + hash(lobe, seed, 103) * 0.13);
+      addCrown(
+        Math.cos(angle) * radius,
+        trunkHeight + height * (0.17 + hash(lobe, seed, 107) * 0.12),
+        Math.sin(angle) * radius,
+        height * (0.31 + hash(lobe, seed, 109) * 0.09),
+        height * (0.28 + hash(lobe, seed, 113) * 0.08),
+        height * (0.31 + hash(lobe, seed, 127) * 0.09),
+        angle,
+      );
+    }
+    addCrown(0, trunkHeight + height * 0.32, 0, height * 0.31, height * 0.3, height * 0.32, seed * 0.13);
   }
 
   return tree;
@@ -647,22 +713,32 @@ function createGrassGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
 
-  for (let blade = 0; blade < 7; blade += 1) {
-    const angle = (blade / 7) * Math.PI * 2;
-    const lean = 0.12 + (blade % 3) * 0.055;
-    const height = 0.42 + (blade % 4) * 0.12;
+  // Curved, tapered ribbons with several bends read as blades rather than flat triangles.
+  for (let blade = 0; blade < 9; blade += 1) {
+    const angle = (blade / 9) * Math.PI * 2 + (blade % 3) * 0.17;
+    const height = 0.34 + (blade % 5) * 0.105;
+    const lean = 0.09 + (blade % 4) * 0.045;
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
-    const sideX = -dz * 0.035;
-    const sideZ = dx * 0.035;
+    const sideX = -dz;
+    const sideZ = dx;
     const base = positions.length / 3;
-
-    positions.push(
-      dx * lean * 0.12 - sideX, 0, dz * lean * 0.12 - sideZ,
-      dx * lean * 0.12 + sideX, 0, dz * lean * 0.12 + sideZ,
-      dx * lean, height, dz * lean,
-    );
-    indices.push(base, base + 1, base + 2);
+    const widths = [0.032, 0.027, 0.017, 0.0015];
+    for (let segment = 0; segment < 4; segment += 1) {
+      const t = segment / 3;
+      const centerX = dx * (lean * t * t + Math.sin(t * Math.PI) * 0.025);
+      const centerZ = dz * (lean * t * t + Math.sin(t * Math.PI) * 0.025);
+      const y = height * t;
+      const width = widths[segment];
+      positions.push(
+        centerX - sideX * width, y, centerZ - sideZ * width,
+        centerX + sideX * width, y, centerZ + sideZ * width,
+      );
+      if (segment < 3) {
+        const a = base + segment * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -684,6 +760,88 @@ function createLeafLitterGeometry(): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+function createWildflowers(seed: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "Sylvaria_Wildflowers";
+  const stemMaterial = new THREE.MeshStandardMaterial({ color: "#526c3f", roughness: 1 });
+  const petalMaterial = new THREE.MeshStandardMaterial({
+    color: "#eee6d0",
+    roughness: 0.86,
+    side: THREE.DoubleSide,
+  });
+  const centerMaterial = new THREE.MeshStandardMaterial({ color: "#d5b45e", roughness: 0.9 });
+  const stemGeometry = new THREE.CylinderGeometry(0.009, 0.014, 0.24, 5);
+  const petalGeometry = new THREE.SphereGeometry(1, 8, 6);
+  const centerGeometry = new THREE.SphereGeometry(0.035, 8, 6);
+  const stems = new THREE.InstancedMesh(stemGeometry, stemMaterial, 560);
+  const petals = new THREE.InstancedMesh(petalGeometry, petalMaterial, 560 * 5);
+  const centers = new THREE.InstancedMesh(centerGeometry, centerMaterial, 560);
+  const dummy = new THREE.Object3D();
+  const palette = ["#eee8d8", "#e7d9a8", "#d9c6d5", "#e2bdb0"];
+  const petalMaterials = palette.map((color) => new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.88,
+    side: THREE.DoubleSide,
+  }));
+  const petalMeshes = petalMaterials.map((material) => new THREE.InstancedMesh(petalGeometry, material, 560 * 5));
+  let flowerCount = 0;
+  let petalCount = 0;
+
+  for (let index = 0; index < 1120 && flowerCount < 560; index += 1) {
+    const x = (hash(index, seed, 3) - 0.5) * (WORLD_SIZE - 12);
+    const z = (hash(index, seed, 7) - 0.5) * (WORLD_SIZE - 12);
+    // Flowers appear in loose patches, leaving most of the forest floor understated.
+    if (hash(index, seed, 13) > 0.54) continue;
+    const nx = x / WORLD_SIZE;
+    const nz = z / WORLD_SIZE;
+    const groundY = sampleRelief(nx, nz);
+    const sx = sampleRelief(nx + 0.005, nz) - groundY;
+    const sz = sampleRelief(nx, nz + 0.005) - groundY;
+    if (Math.hypot(sx, sz) > 0.48) continue;
+
+    const scale = 0.65 + hash(index, seed, 17) * 0.85;
+    const stemHeight = 0.18 + hash(index, seed, 19) * 0.24;
+    dummy.position.set(x, groundY + stemHeight * 0.5, z);
+    dummy.rotation.set(0, hash(index, seed, 23) * Math.PI * 2, 0);
+    dummy.scale.set(1, stemHeight / 0.24, 1);
+    dummy.updateMatrix();
+    stems.setMatrixAt(flowerCount, dummy.matrix);
+
+    const flowerType = Math.floor(hash(index, seed, 29) * petalMeshes.length);
+    for (let petal = 0; petal < 5; petal += 1) {
+      const angle = (petal / 5) * Math.PI * 2 + hash(index, seed, petal + 31) * 0.18;
+      const radius = 0.055 * scale;
+      dummy.position.set(
+        x + Math.cos(angle) * radius,
+        groundY + stemHeight + 0.012 * scale,
+        z + Math.sin(angle) * radius,
+      );
+      dummy.rotation.set(0.12, -angle, (hash(index, seed, petal + 41) - 0.5) * 0.25);
+      dummy.scale.set(0.052 * scale, 0.018 * scale, 0.028 * scale);
+      dummy.updateMatrix();
+      petalMeshes[flowerType].setMatrixAt(petalCount, dummy.matrix);
+      petalCount += 1;
+    }
+    dummy.position.set(x, groundY + stemHeight + 0.012 * scale, z);
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    centers.setMatrixAt(flowerCount, dummy.matrix);
+    flowerCount += 1;
+  }
+
+  stems.count = flowerCount;
+  centers.count = flowerCount;
+  stems.instanceMatrix.needsUpdate = true;
+  centers.instanceMatrix.needsUpdate = true;
+  group.add(stems, centers);
+  for (const mesh of petalMeshes) {
+    mesh.count = petalCount;
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+  return group;
 }
 
 function createForestFloor(seed: number): THREE.Group {
@@ -789,6 +947,7 @@ function createForestFloor(seed: number): THREE.Group {
   caps.instanceMatrix.needsUpdate = true;
   floor.add(stems, caps);
   floor.add(createBerryPlants(seed + 41));
+  floor.add(createWildflowers(seed + 53));
   floor.add(createFallenLogs(seed + 11));
   return floor;
 }
