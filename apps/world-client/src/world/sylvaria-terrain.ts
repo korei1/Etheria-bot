@@ -218,26 +218,63 @@ function createTree(
   tree.add(trunk);
 
   if (!conifer) {
-    const rootMaterial = new THREE.MeshStandardMaterial({ color: "#514132", roughness: 1 });
-    const rootCount = 5 + Math.floor(hash(seed, 7, 31) * 3);
+    const rootCount = 6 + Math.floor(hash(seed, 7, 31) * 4);
     for (let rootIndex = 0; rootIndex < rootCount; rootIndex += 1) {
-      const angle = (rootIndex / rootCount) * Math.PI * 2 + hash(rootIndex, seed, 37) * 0.35;
-      const length = height * (0.075 + hash(rootIndex, seed, 41) * 0.055);
-      const root = new THREE.Mesh(
-        new THREE.CylinderGeometry(height * 0.006, height * 0.018, length, 6, 2),
-        rootMaterial,
-      );
-      root.position.set(
-        Math.cos(angle) * length * 0.34,
-        length * 0.18,
-        Math.sin(angle) * length * 0.34,
-      );
-      root.rotation.z = Math.cos(angle) * 0.95;
-      root.rotation.x = -Math.sin(angle) * 0.95;
-      root.rotation.y = angle;
+      const angle = (rootIndex / rootCount) * Math.PI * 2 + hash(rootIndex, seed, 37) * 0.42;
+      const length = height * (0.09 + hash(rootIndex, seed, 41) * 0.075);
+      const radial = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+      const rootCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(radial.x * height * 0.012, height * 0.055, radial.z * height * 0.012),
+        new THREE.Vector3(radial.x * length * 0.35, height * 0.025, radial.z * length * 0.35),
+        new THREE.Vector3(radial.x * length * 0.78, height * 0.012, radial.z * length * 0.78),
+        new THREE.Vector3(radial.x * length, height * 0.006, radial.z * length),
+      ]);
+      const rootGeometry = new THREE.TubeGeometry(rootCurve, 10, height * 0.012, 7, false);
+      const root = new THREE.Mesh(rootGeometry, trunkMaterial);
       root.castShadow = true;
       root.receiveShadow = true;
       tree.add(root);
+    }
+
+    // Branches emerge at different heights and angles, with thinner secondary
+    // forks instead of a bare trunk hidden beneath a single foliage blob.
+    const branchCount = 4 + Math.floor(hash(seed, 13, 53) * 3);
+    for (let branchIndex = 0; branchIndex < branchCount; branchIndex += 1) {
+      const angle = (branchIndex / branchCount) * Math.PI * 2 + hash(branchIndex, seed, 59) * 0.6;
+      const startY = trunkHeight * (0.42 + hash(branchIndex, seed, 61) * 0.42);
+      const branchLength = height * (0.16 + hash(branchIndex, seed, 67) * 0.09);
+      const direction = new THREE.Vector3(
+        Math.cos(angle) * branchLength,
+        branchLength * (0.34 + hash(branchIndex, seed, 71) * 0.24),
+        Math.sin(angle) * branchLength,
+      );
+      const start = new THREE.Vector3(0, startY, 0);
+      const end = start.clone().add(direction);
+      const midpoint = start.clone().lerp(end, 0.52).add(new THREE.Vector3(0, branchLength * 0.08, 0));
+      const curve = new THREE.CatmullRomCurve3([start, midpoint, end]);
+      const branch = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 8, height * 0.012, 6, false),
+        trunkMaterial,
+      );
+      branch.castShadow = true;
+      branch.receiveShadow = true;
+      tree.add(branch);
+
+      if (branchIndex % 2 === 0) {
+        const twigStart = end.clone().multiplyScalar(0.82).add(start.clone().multiplyScalar(0.18));
+        const twigEnd = end.clone().add(new THREE.Vector3(
+          Math.cos(angle + 0.8) * branchLength * 0.38,
+          branchLength * 0.22,
+          Math.sin(angle + 0.8) * branchLength * 0.38,
+        ));
+        const twigCurve = new THREE.CatmullRomCurve3([twigStart, twigStart.clone().lerp(twigEnd, 0.55), twigEnd]);
+        const twig = new THREE.Mesh(
+          new THREE.TubeGeometry(twigCurve, 6, height * 0.0055, 5, false),
+          trunkMaterial,
+        );
+        twig.castShadow = true;
+        tree.add(twig);
+      }
     }
   }
 
@@ -389,6 +426,103 @@ function createIrregularRockGeometry(): THREE.BufferGeometry {
     position.setXYZ(index, x * variation, y * variation * verticalVariation, z * variation);
   }
 
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function createBerryPlants(seed: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "Sylvaria_Berry_Bearing_Plants";
+
+  const leafMaterial = new THREE.MeshStandardMaterial({
+    color: "#82965d",
+    map: createProceduralTexture(256, [[48, 73, 39], [76, 101, 52], [111, 124, 69]], 3, seed + 5),
+    roughness: 1,
+  });
+  const berryMaterial = new THREE.MeshStandardMaterial({
+    color: "#8f2638",
+    roughness: 0.72,
+    metalness: 0,
+  });
+  const bushGeometry = createShrubGeometry();
+  const berriesGeometry = new THREE.SphereGeometry(0.095, 10, 8);
+  const bushes = new THREE.InstancedMesh(bushGeometry, leafMaterial, 190);
+  const berries = new THREE.InstancedMesh(berriesGeometry, berryMaterial, 190 * 9);
+  const dummy = new THREE.Object3D();
+  let bushCount = 0;
+  let berryCount = 0;
+
+  for (let index = 0; index < 380 && bushCount < 190; index += 1) {
+    const x = (hash(index, seed, 3) - 0.5) * (WORLD_SIZE - 12);
+    const z = (hash(index, seed, 7) - 0.5) * (WORLD_SIZE - 12);
+    const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
+    const slopeX = sampleRelief((x + 1.5) / WORLD_SIZE, z / WORLD_SIZE) - groundY;
+    const slopeZ = sampleRelief(x / WORLD_SIZE, (z + 1.5) / WORLD_SIZE) - groundY;
+    if (Math.hypot(slopeX, slopeZ) > 0.48) continue;
+
+    const scale = 0.62 + hash(index, seed, 13) * 0.68;
+    const rotation = hash(index, seed, 17) * Math.PI * 2;
+    dummy.position.set(x, groundY + 0.28 * scale, z);
+    dummy.rotation.set(0, rotation, 0);
+    dummy.scale.set(scale * 1.12, scale * 0.72, scale);
+    dummy.updateMatrix();
+    bushes.setMatrixAt(bushCount, dummy.matrix);
+
+    // Small clusters sit around the outer foliage, not in a perfect ring.
+    for (let berryIndex = 0; berryIndex < 9; berryIndex += 1) {
+      const angle = (berryIndex / 9) * Math.PI * 2 + hash(index, seed, berryIndex + 23) * 0.55;
+      const radius = scale * (0.34 + hash(index, seed, berryIndex + 37) * 0.23);
+      const height = scale * (0.34 + hash(index, seed, berryIndex + 43) * 0.44);
+      dummy.position.set(
+        x + Math.cos(angle) * radius,
+        groundY + height,
+        z + Math.sin(angle) * radius,
+      );
+      const berryScale = 0.65 + hash(index, seed, berryIndex + 47) * 0.65;
+      dummy.scale.setScalar(berryScale);
+      dummy.rotation.set(0, angle, 0);
+      dummy.updateMatrix();
+      berries.setMatrixAt(berryCount, dummy.matrix);
+      berryCount += 1;
+    }
+    bushCount += 1;
+  }
+
+  bushes.count = bushCount;
+  berries.count = berryCount;
+  bushes.instanceMatrix.needsUpdate = true;
+  berries.instanceMatrix.needsUpdate = true;
+  bushes.castShadow = false;
+  bushes.receiveShadow = true;
+  berries.castShadow = false;
+  group.add(bushes, berries);
+  return group;
+}
+
+function createBroadleafGroundCover(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let leaf = 0; leaf < 6; leaf += 1) {
+    const angle = (leaf / 6) * Math.PI * 2;
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    const sideX = -dz * 0.11;
+    const sideZ = dx * 0.11;
+    const length = 0.38 + (leaf % 3) * 0.1;
+    const base = positions.length / 3;
+    positions.push(
+      dx * 0.04 - sideX * 0.35, 0.035, dz * 0.04 - sideZ * 0.35,
+      dx * length * 0.55 - sideX, 0.12 + (leaf % 2) * 0.035, dz * length * 0.55 - sideZ,
+      dx * length * 0.55 + sideX, 0.12 + (leaf % 2) * 0.035, dz * length * 0.55 + sideZ,
+      dx * length, 0.055, dz * length,
+    );
+    indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
@@ -592,6 +726,11 @@ function createForestFloor(seed: number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: "#8a7955", side: THREE.DoubleSide, roughness: 1 }),
   ];
 
+  addNaturalInstances(floor, createBroadleafGroundCover(), new THREE.MeshStandardMaterial({
+    color: "#819b63",
+    side: THREE.DoubleSide,
+    roughness: 1,
+  }), 980, seed + 29, 0.65, 1.55, 0.015);
   addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 520, seed + 1, 0.22, 1.45, 0.2);
   addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 110, seed + 17, 1.05, 2.65, 0.38);
   addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 620, seed + 2, 0.45, 1.55, 0.62);
@@ -649,6 +788,7 @@ function createForestFloor(seed: number): THREE.Group {
   stems.instanceMatrix.needsUpdate = true;
   caps.instanceMatrix.needsUpdate = true;
   floor.add(stems, caps);
+  floor.add(createBerryPlants(seed + 41));
   floor.add(createFallenLogs(seed + 11));
   return floor;
 }
