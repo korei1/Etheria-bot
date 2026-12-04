@@ -56,14 +56,18 @@ Le calendrier d'Etheria utilise cinq cycles de vingt-quatre jours et ne possède
 
 ## Déplacement et animations du personnage
 
-Les fichiers `src/world/player-controller.ts` et `src/world/player-animation.ts` posent les contrôleurs réutilisables du personnage :
+Les fichiers `src/world/player-controller.ts` et `src/world/player-animation.ts` posent les contrôleurs réutilisables du personnage : déplacement clavier relatif à la caméra, course, suivi de caméra et transitions d'animation. Les collisions restent obligatoirement déléguées à la géométrie réelle du continent.
 
-- déplacement clavier relatif à l'orientation horizontale de la caméra (ZQSD/WASD et flèches) ;
-- course avec Maj ;
-- mise à jour de la cible OrbitControls pour suivre le personnage ;
-- résolution des déplacements obligatoirement déléguée à une collision fournie par le terrain réel ;
-- transitions entre clips immobile, marche, course et marche avec objet, uniquement lorsqu'un clip correspondant est fourni.
+La bibliothèque d'animations est décrite dans `src/world/animation-library.ts` :
 
-Ces contrôleurs ne sont pas encore branchés dans `main.ts`. Le dépôt ne contient actuellement ni modèle personnage GLB, ni animation FBX, ni géométrie de collision validée. Les brancher avec un personnage ou un terrain fictif contredirait les contraintes du projet.
+- `walk_loop_blender.fbx` : marche classique ;
+- `walk_carry_loop_blender(1).fbx` : marche avec objet ;
+- `spell_simple_idle_loop_blender.fbx` : action spéciale déclenchée explicitement ;
+- `zombie_idle_loop_blender.fbx` : action spéciale déclenchée explicitement ;
+- `sword_regular_c_fit_anim_only.glb` : asset animé séparé, avec son propre mixer.
 
-Le rig du personnage existant doit être conservé. Le clip `walk_carry_loop_blender.fbx` ne sera ajouté qu'après récupération du fichier et vérification de sa compatibilité avec ce squelette ; le contrôleur ne remplace jamais automatiquement une animation absente par une autre.
+Le fichier `a_tpose_blender.fbx` est une référence de pose/armature, pas une animation à jouer. Les animations spéciales ne sont jamais utilisées automatiquement comme marche ou repos. L'épée n'est pas attachée à un os au hasard : son socket devra être identifié sur le personnage existant.
+
+Le chargeur conserve le modèle et le squelette fournis. Il charge les clips FBX sur la hiérarchie du personnage et renvoie les fichiers manquants dans un rapport sans bloquer le chargement du client.
+
+**Limite actuelle :** les fichiers binaires n'ont pas pu être copiés depuis la bibliothèque vers le dépôt par l'accès disponible. Ils doivent être placés sous `public/assets/animations/` avec les noms exacts indiqués dans `public/assets/animations/README.md`. Le modèle GLB du personnage et le terrain/collisions ne sont pas encore présents dans le client ; le chargement et le contrôleur ne sont donc pas encore instanciés dans `main.ts`. Aucune compilation locale n'a été exécutée.
