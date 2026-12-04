@@ -60,10 +60,13 @@ Les fichiers `src/world/player-controller.ts` et `src/world/player-animation.ts`
 
 La bibliothèque d'animations est décrite dans `src/world/animation-library.ts` :
 
+- `idle_loop_blender.fbx` : repos debout ;
 - `walk_loop_blender.fbx` : marche classique ;
 - `walk_carry_loop_blender(1).fbx` : marche avec objet ;
-- `spell_simple_idle_loop_blender.fbx` : action spéciale déclenchée explicitement ;
-- `zombie_idle_loop_blender.fbx` : action spéciale déclenchée explicitement ;
+- `jump_loop_blender.fbx` et `push_loop_blender.fbx` : actions de mouvement déclenchées explicitement ;
+- `sitting_idle_loop_blender.fbx` et `sitting_talking_loop_blender.fbx` : repos et conversation assis ;
+- `spell_simple_idle_loop_blender.fbx` et `spell_simple_shoot_blender.fbx` : animations de sort ;
+- `zombie_idle_loop_blender.fbx` : posture de fatigue ou de blessure, pas une créature zombie ;
 - `sword_regular_c_fit_anim_only.glb` : asset animé séparé, avec son propre mixer.
 
 Le fichier `a_tpose_blender.fbx` est une référence de pose/armature, pas une animation à jouer. Les animations spéciales ne sont jamais utilisées automatiquement comme marche ou repos. L'épée n'est pas attachée à un os au hasard : son socket devra être identifié sur le personnage existant.
