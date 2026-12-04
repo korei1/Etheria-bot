@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createHeightfieldTerrain } from "./terrain";
 
 const WORLD_SIZE = 160;
-const TERRAIN_SEGMENTS = 220;
+const TERRAIN_SEGMENTS = 280;
 
 function hash(x: number, z: number, seed: number): number {
   const value = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
@@ -49,12 +49,33 @@ function fbm(x: number, z: number, seed: number): number {
  * définitive. Aucun lieu nommé, cours d'eau, falaise ou camp n'est positionné ici.
  */
 function sampleRelief(x: number, z: number): number {
-  const warpX = fbm(x * 1.7 + 8, z * 1.7 - 3, 11) * 0.22;
-  const warpZ = fbm(x * 1.7 - 5, z * 1.7 + 6, 29) * 0.22;
-  const broad = fbm((x + warpX) * 2.15, (z + warpZ) * 2.15, 41);
-  const rolling = fbm((x + warpX) * 5.2, (z + warpZ) * 5.2, 73);
-  const fine = fbm(x * 13.5, z * 13.5, 101);
-  return broad * 4.8 + rolling * 1.15 + fine * 0.22;
+  // Large-scale warping breaks up regular noise patterns and creates
+  // connected hill systems rather than a uniformly undulating plane.
+  const warpX = fbm(x * 1.25 + 8, z * 1.25 - 3, 11) * 0.34;
+  const warpZ = fbm(x * 1.25 - 5, z * 1.25 + 6, 29) * 0.34;
+  const wx = x + warpX;
+  const wz = z + warpZ;
+
+  const broad = fbm(wx * 1.55, wz * 1.55, 41);
+  const hillMass = fbm(wx * 3.15, wz * 3.15, 61);
+  const shoulder = fbm(wx * 5.6, wz * 5.6, 73);
+  const ridgeNoise = fbm(wx * 2.45 + 17, wz * 2.45 - 9, 89);
+  const fine = fbm(x * 14, z * 14, 101);
+
+  // Ridged noise creates long irregular crests and sloping shoulders.
+  const ridges = 1 - Math.abs(ridgeNoise);
+  // Broad low areas add shallow basins without placing named rivers or lakes.
+  const basinNoise = fbm(wx * 1.8 - 13, wz * 1.8 + 5, 113);
+  const basins = Math.pow(Math.max(0, 1 - Math.abs(basinNoise)), 2);
+
+  return (
+    broad * 6.1 +
+    hillMass * 3.25 +
+    shoulder * 0.95 +
+    (ridges - 0.5) * 3.6 -
+    basins * 1.15 +
+    fine * 0.28
+  );
 }
 
 function createGroundTexture(): THREE.CanvasTexture {
@@ -178,6 +199,30 @@ function createTree(
   trunk.castShadow = true;
   trunk.receiveShadow = true;
   tree.add(trunk);
+
+  if (!conifer) {
+    const rootMaterial = new THREE.MeshStandardMaterial({ color: "#514132", roughness: 1 });
+    const rootCount = 5 + Math.floor(hash(seed, 7, 31) * 3);
+    for (let rootIndex = 0; rootIndex < rootCount; rootIndex += 1) {
+      const angle = (rootIndex / rootCount) * Math.PI * 2 + hash(rootIndex, seed, 37) * 0.35;
+      const length = height * (0.075 + hash(rootIndex, seed, 41) * 0.055);
+      const root = new THREE.Mesh(
+        new THREE.CylinderGeometry(height * 0.006, height * 0.018, length, 6, 2),
+        rootMaterial,
+      );
+      root.position.set(
+        Math.cos(angle) * length * 0.34,
+        length * 0.18,
+        Math.sin(angle) * length * 0.34,
+      );
+      root.rotation.z = Math.cos(angle) * 0.95;
+      root.rotation.x = -Math.sin(angle) * 0.95;
+      root.rotation.y = angle;
+      root.castShadow = true;
+      root.receiveShadow = true;
+      tree.add(root);
+    }
+  }
 
   const canopy = new THREE.Mesh(
     createCanopyGeometry(seed, conifer),
@@ -437,6 +482,50 @@ function createFallenLogs(seed: number): THREE.Group {
   return group;
 }
 
+function createGrassGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let blade = 0; blade < 7; blade += 1) {
+    const angle = (blade / 7) * Math.PI * 2;
+    const lean = 0.12 + (blade % 3) * 0.055;
+    const height = 0.42 + (blade % 4) * 0.12;
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    const sideX = -dz * 0.035;
+    const sideZ = dx * 0.035;
+    const base = positions.length / 3;
+
+    positions.push(
+      dx * lean * 0.12 - sideX, 0, dz * lean * 0.12 - sideZ,
+      dx * lean * 0.12 + sideX, 0, dz * lean * 0.12 + sideZ,
+      dx * lean, height, dz * lean,
+    );
+    indices.push(base, base + 1, base + 2);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function createLeafLitterGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.quadraticCurveTo(0.13, 0.16, 0, 0.42);
+  shape.quadraticCurveTo(-0.13, 0.16, 0, 0);
+  const geometry = new THREE.ShapeGeometry(shape, 5);
+  geometry.rotateX(-Math.PI / 2);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function createForestFloor(seed: number): THREE.Group {
   const floor = new THREE.Group();
   floor.name = "Sylvaria_Forest_Floor";
@@ -450,10 +539,42 @@ function createForestFloor(seed: number): THREE.Group {
   });
   const mushroomStem = new THREE.MeshStandardMaterial({ color: "#c5b99d", roughness: 1 });
   const mushroomCap = new THREE.MeshStandardMaterial({ color: "#80664e", roughness: 0.95 });
+  const grassMaterial = new THREE.MeshStandardMaterial({
+    color: "#718052",
+    side: THREE.DoubleSide,
+    roughness: 1,
+  });
+  const leafMaterials = [
+    new THREE.MeshStandardMaterial({ color: "#786b4c", side: THREE.DoubleSide, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: "#5e6946", side: THREE.DoubleSide, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: "#8a7955", side: THREE.DoubleSide, roughness: 1 }),
+  ];
 
-  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 190, seed + 1, 0.25, 1.15, 0.2);
-  addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 230, seed + 2, 0.45, 1.25, 0.62);
-  addNaturalInstances(floor, createFernGeometry(), fernMaterial, 260, seed + 3, 0.8, 1.7, 0.02);
+  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 250, seed + 1, 0.22, 1.25, 0.2);
+  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 48, seed + 17, 1.05, 2.35, 0.38);
+  addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 290, seed + 2, 0.45, 1.4, 0.62);
+  addNaturalInstances(floor, createFernGeometry(), fernMaterial, 340, seed + 3, 0.8, 1.85, 0.02);
+  addNaturalInstances(floor, createGrassGeometry(), grassMaterial, 1250, seed + 21, 0.55, 1.45, 0.01);
+
+  const leafGeometry = createLeafLitterGeometry();
+  for (let materialIndex = 0; materialIndex < leafMaterials.length; materialIndex += 1) {
+    const leaves = new THREE.InstancedMesh(leafGeometry, leafMaterials[materialIndex], 260);
+    const leafDummy = new THREE.Object3D();
+    for (let index = 0; index < 260; index += 1) {
+      const x = (hash(index, seed + 31 + materialIndex, 3) - 0.5) * (WORLD_SIZE - 8);
+      const z = (hash(index, seed + 31 + materialIndex, 7) - 0.5) * (WORLD_SIZE - 8);
+      const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
+      const scale = 0.35 + hash(index, seed + 31 + materialIndex, 13) * 0.9;
+      leafDummy.position.set(x, groundY + 0.018, z);
+      leafDummy.rotation.set(-Math.PI / 2, hash(index, seed + 31 + materialIndex, 17) * Math.PI * 2, 0);
+      leafDummy.scale.set(scale, scale * (0.45 + hash(index, seed + 31 + materialIndex, 19) * 0.5), scale);
+      leafDummy.updateMatrix();
+      leaves.setMatrixAt(index, leafDummy.matrix);
+    }
+    leaves.instanceMatrix.needsUpdate = true;
+    leaves.receiveShadow = true;
+    floor.add(leaves);
+  }
 
   const stemGeometry = new THREE.CylinderGeometry(0.035, 0.055, 0.28, 7);
   const capGeometry = new THREE.SphereGeometry(1, 10, 7);
