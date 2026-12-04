@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createWorldScene } from "./world/world-scene";
-import { loadContinentEnvironment } from "./world/continent-environment";
+import { createSylvariaTerrain } from "./world/sylvaria-terrain";
 import { sylvariaProfile } from "./world/sylvaria-profile";
 import "./styles.css";
 
@@ -13,6 +13,7 @@ if (!canvas || !status) {
 }
 
 const { scene } = createWorldScene();
+scene.add(createSylvariaTerrain());
 
 const camera = new THREE.PerspectiveCamera(
   55,
@@ -20,7 +21,7 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   2_000,
 );
-camera.position.set(7, 5, 9);
+camera.position.set(48, 34, 58);
 camera.lookAt(0, 1, 0);
 
 const renderer = new THREE.WebGLRenderer({
@@ -40,8 +41,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.minDistance = 2;
-controls.maxDistance = 120;
+controls.minDistance = 12;
+controls.maxDistance = 150;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.target.set(0, 1, 0);
 controls.update();
@@ -54,7 +55,6 @@ if (new URLSearchParams(window.location.search).has("debug")) {
   scene.add(new THREE.AxesHelper(2));
 }
 
-const clock = new THREE.Clock();
 let animationFrame = 0;
 let isDisposed = false;
 
@@ -69,29 +69,15 @@ function resize(): void {
 
 function render(): void {
   if (isDisposed) return;
-  clock.getDelta();
   controls.update();
   renderer.render(scene, camera);
   animationFrame = window.requestAnimationFrame(render);
 }
 
 window.addEventListener("resize", resize);
-status.textContent = `${sylvariaProfile.displayName} · moteur 3D prêt. Chargement de l'environnement…`;
+status.textContent = `${sylvariaProfile.displayName} · terrain organique et forêt procédurale chargés.`;
 
 render();
-
-void loadContinentEnvironment(scene, {
-  continentId: sylvariaProfile.id,
-  displayName: sylvariaProfile.displayName,
-  modelUrl: "/assets/worlds/sylvaria/sylvaria.glb",
-})
-  .then((environment) => {
-    status.textContent = `${environment.displayName} · environnement chargé.`;
-  })
-  .catch(() => {
-    status.textContent =
-      `Scène prête. Le modèle 3D validé de ${sylvariaProfile.displayName} n'est pas encore installé.`;
-  });
 
 function dispose(): void {
   isDisposed = true;
