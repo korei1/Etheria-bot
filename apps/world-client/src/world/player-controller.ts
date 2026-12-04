@@ -28,7 +28,7 @@ export interface PlayerMovementInput {
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const MOVEMENT_KEYS = new Set([
-  "KeyW", "KeyA", "KeyS", "KeyD",
+  "KeyW", "KeyA", "KeyS", "KeyD", "KeyZ", "KeyQ",
   "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight",
   "ShiftLeft", "ShiftRight",
 ]);
@@ -146,10 +146,10 @@ export class PlayerMovementController {
 
   private readInput(): PlayerMovementInput {
     const has = (code: string): boolean => this.pressedKeys.has(code);
-    const forward = Number(has("KeyW") || has("ArrowUp"))
+    const forward = Number(has("KeyW") || has("KeyZ") || has("ArrowUp"))
       - Number(has("KeyS") || has("ArrowDown"));
     const right = Number(has("KeyD") || has("ArrowRight"))
-      - Number(has("KeyA") || has("ArrowLeft"));
+      - Number(has("KeyA") || has("KeyQ") || has("ArrowLeft"));
     return {
       forward,
       right,
