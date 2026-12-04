@@ -308,7 +308,13 @@ function createIrregularRockGeometry(): THREE.BufferGeometry {
     const y = position.getY(index);
     const z = position.getZ(index);
     const variation = 1 + valueNoise(x * 3.8 + 4, z * 3.8 - 2, 83) * 0.17;
-    position.setXYZ(index, x * variation, y * variation * (0.72 + hash(index, 9, 17) * 0.3), z * variation);
+    const verticalSeed = Math.round((y + 1) * 1000);
+    const verticalVariation = 0.86 + hash(
+      Math.round((x + 1) * 1000),
+      Math.round((z + 1) * 1000),
+      verticalSeed,
+    ) * 0.18;
+    position.setXYZ(index, x * variation, y * variation * verticalVariation, z * variation);
   }
 
   geometry.computeVertexNormals();
