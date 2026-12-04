@@ -22,10 +22,10 @@ export function createWorldScene(): WorldScene {
   sunLight.position.set(12, 18, 8);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.left = -80;
-  sunLight.shadow.camera.right = 80;
-  sunLight.shadow.camera.top = 80;
-  sunLight.shadow.camera.bottom = -80;
+  sunLight.shadow.camera.left = -180;
+  sunLight.shadow.camera.right = 180;
+  sunLight.shadow.camera.top = 180;
+  sunLight.shadow.camera.bottom = -180;
   scene.add(sunLight);
 
   return { scene, ambientLight, sunLight };
