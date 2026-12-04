@@ -3,7 +3,6 @@ import { createHeightfieldTerrain } from "./terrain";
 
 const WORLD_SIZE = 160;
 const TERRAIN_SEGMENTS = 220;
-const TREE_COUNT = 92;
 
 function hash(x: number, z: number, seed: number): number {
   const value = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
