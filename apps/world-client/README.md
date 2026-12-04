@@ -33,11 +33,13 @@ La fondation comprend :
 - renderer WebGL, caméra et contrôles OrbitControls ;
 - éclairage et brume atmosphérique ;
 - profil de données de Sylvaria basé sur les environnements, la végétation et l'hydrographie déjà validés ;
-- chargement d'une scène GLB via `GLTFLoader` ;
+- chargement GLB via un chargeur d'environnement générique par continent ;
 - repères techniques activables avec `?debug` ;
 - contrat de présentation de l'exploration initiale commune aux continents.
 
-Le modèle `public/assets/worlds/sylvaria/sylvaria.glb` n'est pas encore fourni. En son absence, le client reste volontairement sans terrain ni décor fictif. La géographie et la composition spatiale devront être construites à partir de références validées.
+Le chargeur `src/world/continent-environment.ts` reçoit un identifiant de continent, un nom d'affichage et le chemin de son modèle validé. Il ne contient aucune hypothèse sur la géographie : chaque modèle apporte son propre terrain, ses reliefs et ses décors.
+
+Le modèle `public/assets/worlds/sylvaria/sylvaria.glb` n'est pas encore fourni. En son absence, le client reste volontairement sans terrain ni décor fictif.
 
 Aucun contenu concret n'est préchargé dans le profil : les noms de cours d'eau et de lacs sont des données canoniques, pas des coordonnées ni des placements sur une carte.
 
