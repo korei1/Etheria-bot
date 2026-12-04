@@ -32,7 +32,12 @@ export class PlayerAnimationController {
 
   setMovementState(state: PlayerAnimationState): boolean {
     const nextAction = this.actions.get(state);
-    if (!nextAction) return false;
+    if (!nextAction) {
+      this.activeAction?.fadeOut(this.crossFadeSeconds);
+      this.activeAction = null;
+      this.activeState = null;
+      return false;
+    }
     if (this.activeState === state) return true;
 
     nextAction.reset().play();
