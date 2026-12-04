@@ -12,6 +12,10 @@ import {
  * Binary assets must be copied to the matching public path before runtime loading.
  */
 export const CHARACTER_ANIMATION_ASSETS = {
+  idle: {
+    format: "fbx",
+    url: "/assets/animations/idle_loop_blender.fbx",
+  },
   walk: {
     format: "fbx",
     url: "/assets/animations/walk_loop_blender.fbx",
@@ -20,11 +24,32 @@ export const CHARACTER_ANIMATION_ASSETS = {
     format: "fbx",
     url: "/assets/animations/walk_carry_loop_blender(1).fbx",
   },
+  jump: {
+    format: "fbx",
+    url: "/assets/animations/jump_loop_blender.fbx",
+  },
+  push: {
+    format: "fbx",
+    url: "/assets/animations/push_loop_blender.fbx",
+  },
+  sitting_idle: {
+    format: "fbx",
+    url: "/assets/animations/sitting_idle_loop_blender.fbx",
+  },
+  sitting_talking: {
+    format: "fbx",
+    url: "/assets/animations/sitting_talking_loop_blender.fbx",
+  },
   spell_idle: {
     format: "fbx",
     url: "/assets/animations/spell_simple_idle_loop_blender.fbx",
   },
-  zombie_idle: {
+  spell_shoot: {
+    format: "fbx",
+    url: "/assets/animations/spell_simple_shoot_blender.fbx",
+  },
+  // This is the exhausted/injured body-language animation, not a zombie creature.
+  fatigued_or_injured_idle: {
     format: "fbx",
     url: "/assets/animations/zombie_idle_loop_blender.fbx",
   },
@@ -113,7 +138,7 @@ export async function loadSwordAnimationAsset(): Promise<SwordAnimationAsset> {
   };
 }
 
-/** Play one of the separately-triggered character actions, such as a spell idle. */
+/** Play one of the separately-triggered character actions. */
 export function playCharacterSpecialAction(
   controller: PlayerAnimationController,
   action: PlayerSpecialAction,
