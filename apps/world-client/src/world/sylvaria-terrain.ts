@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { createHeightfieldTerrain } from "./terrain";
 
-const WORLD_SIZE = 160;
-const TERRAIN_SEGMENTS = 280;
+const WORLD_SIZE = 320;
+const TERRAIN_SEGMENTS = 560;
 
 function hash(x: number, z: number, seed: number): number {
   const value = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
@@ -69,53 +69,54 @@ function sampleRelief(x: number, z: number): number {
   const basins = Math.pow(Math.max(0, 1 - Math.abs(basinNoise)), 2);
 
   return (
-    broad * 6.1 +
-    hillMass * 3.25 +
-    shoulder * 0.95 +
-    (ridges - 0.5) * 3.6 -
-    basins * 1.15 +
-    fine * 0.28
+    broad * 11.5 +
+    hillMass * 5.2 +
+    shoulder * 1.8 +
+    (ridges - 0.5) * 4.8 -
+    basins * 1.7 +
+    fine * 0.48
   );
 }
 
-function createGroundTexture(): THREE.CanvasTexture {
-  const size = 512;
+function createProceduralTexture(
+  size: number,
+  palette: number[][],
+  repeat: number,
+  seed: number,
+): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const context = canvas.getContext("2d");
 
   if (!context) {
-    throw new Error("Impossible de créer la texture du sol de Sylvaria.");
+    throw new Error("Impossible de créer une texture procédurale de Sylvaria.");
   }
 
   const image = context.createImageData(size, size);
-  const palette = [
-    [67, 83, 57],
-    [78, 91, 61],
-    [91, 99, 67],
-    [105, 99, 70],
-    [58, 76, 54],
-  ];
-
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
       const u = x / size;
       const v = y / size;
-      const large = fbm(u * 7, v * 7, 13);
-      const medium = fbm(u * 29, v * 29, 37);
-      const grain = hash(x, y, 59) * 2 - 1;
-      const blend = THREE.MathUtils.clamp((large * 0.65 + medium * 0.27 + grain * 0.08 + 1) / 2, 0, 0.999);
-      const paletteIndex = Math.floor(blend * palette.length);
-      const nextIndex = Math.min(paletteIndex + 1, palette.length - 1);
-      const amount = blend * palette.length - paletteIndex;
+      const broad = fbm(u * 5.5, v * 5.5, seed);
+      const patches = fbm(u * 19, v * 19, seed + 17);
+      const grain = fbm(u * 83, v * 83, seed + 37);
+      const speckle = hash(x, y, seed + 59) * 2 - 1;
+      const blend = THREE.MathUtils.clamp(
+        (broad * 0.46 + patches * 0.32 + grain * 0.14 + speckle * 0.08 + 1) / 2,
+        0,
+        0.999,
+      );
+      const palettePosition = blend * (palette.length - 1);
+      const paletteIndex = Math.floor(palettePosition);
+      const amount = palettePosition - paletteIndex;
       const colorA = palette[paletteIndex];
-      const colorB = palette[nextIndex];
+      const colorB = palette[Math.min(paletteIndex + 1, palette.length - 1)];
       const offset = (y * size + x) * 4;
 
       for (let channel = 0; channel < 3; channel += 1) {
         const base = THREE.MathUtils.lerp(colorA[channel], colorB[channel], amount);
-        image.data[offset + channel] = THREE.MathUtils.clamp(base + grain * 7, 0, 255);
+        image.data[offset + channel] = THREE.MathUtils.clamp(base + grain * 8 + speckle * 4, 0, 255);
       }
       image.data[offset + 3] = 255;
     }
@@ -126,13 +127,29 @@ function createGroundTexture(): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(5, 5);
-  texture.anisotropy = 8;
+  texture.repeat.set(repeat, repeat);
+  texture.anisotropy = 16;
   return texture;
 }
 
+function createGroundTexture(): THREE.CanvasTexture {
+  return createProceduralTexture(
+    1024,
+    [
+      [49, 65, 43],
+      [68, 82, 49],
+      [88, 91, 57],
+      [105, 91, 64],
+      [65, 75, 48],
+      [78, 88, 61],
+    ],
+    18,
+    13,
+  );
+}
+
 function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeometry {
-  const geometry = new THREE.SphereGeometry(1, 24, 18);
+  const geometry = new THREE.SphereGeometry(1, 40, 28);
   const position = geometry.getAttribute("position");
 
   for (let index = 0; index < position.count; index += 1) {
@@ -178,8 +195,8 @@ function createTree(
     height * 0.024,
     height * 0.052,
     trunkHeight,
-    10,
-    5,
+    16,
+    8,
   );
   const trunkPosition = trunkGeometry.getAttribute("position");
 
@@ -256,14 +273,23 @@ function createForest(seed: number): THREE.Group {
   const forest = new THREE.Group();
   forest.name = "Sylvaria_Organic_Forest";
 
+  const foliageTexture = createProceduralTexture(512, [
+    [38, 63, 35], [55, 81, 43], [76, 101, 54], [91, 108, 61],
+  ], 5, 211);
+  const barkTexture = createProceduralTexture(512, [
+    [48, 34, 25], [76, 53, 37], [103, 76, 52], [62, 45, 33],
+  ], 3, 223);
   const leafMaterials = [
-    new THREE.MeshStandardMaterial({ color: "#526d43", roughness: 0.96 }),
-    new THREE.MeshStandardMaterial({ color: "#60794a", roughness: 0.96 }),
-    new THREE.MeshStandardMaterial({ color: "#465f3d", roughness: 0.98 }),
-    new THREE.MeshStandardMaterial({ color: "#718052", roughness: 0.96 }),
+    new THREE.MeshStandardMaterial({ color: "#b5c39e", map: foliageTexture, roughness: 0.98 }),
+    new THREE.MeshStandardMaterial({ color: "#c1cba7", map: foliageTexture, roughness: 0.98 }),
+    new THREE.MeshStandardMaterial({ color: "#aabf9b", map: foliageTexture, roughness: 0.99 }),
+    new THREE.MeshStandardMaterial({ color: "#c5c9a9", map: foliageTexture, roughness: 0.98 }),
   ];
   const trunkMaterial = new THREE.MeshStandardMaterial({
-    color: "#594638",
+    color: "#c6b09a",
+    map: barkTexture,
+    bumpMap: barkTexture,
+    bumpScale: 0.16,
     roughness: 1,
   });
 
@@ -345,14 +371,15 @@ function createFernGeometry(): THREE.BufferGeometry {
 }
 
 function createIrregularRockGeometry(): THREE.BufferGeometry {
-  const geometry = new THREE.IcosahedronGeometry(1, 2);
+  const geometry = new THREE.IcosahedronGeometry(1, 3);
   const position = geometry.getAttribute("position");
 
   for (let index = 0; index < position.count; index += 1) {
     const x = position.getX(index);
     const y = position.getY(index);
     const z = position.getZ(index);
-    const variation = 1 + valueNoise(x * 3.8 + 4, z * 3.8 - 2, 83) * 0.17;
+    const microDetail = valueNoise(x * 17 + 4, z * 17 - 2, 127) * 0.035;
+    const variation = 1 + valueNoise(x * 3.8 + 4, z * 3.8 - 2, 83) * 0.14 + microDetail;
     const verticalSeed = Math.round((y + 1) * 1000);
     const verticalVariation = 0.86 + hash(
       Math.round((x + 1) * 1000),
@@ -451,7 +478,7 @@ function createFallenLogs(seed: number): THREE.Group {
   const logGeometry = new THREE.CylinderGeometry(0.28, 0.38, 1, 9, 3);
   const mossGeometry = new THREE.SphereGeometry(1, 8, 6);
 
-  for (let index = 0; index < 28; index += 1) {
+  for (let index = 0; index < 54; index += 1) {
     const x = (hash(index, seed, 3) - 0.5) * (WORLD_SIZE - 14);
     const z = (hash(index, seed, 7) - 0.5) * (WORLD_SIZE - 14);
     const nx = x / WORLD_SIZE;
@@ -529,8 +556,24 @@ function createForestFloor(seed: number): THREE.Group {
   const floor = new THREE.Group();
   floor.name = "Sylvaria_Forest_Floor";
 
-  const rockMaterial = new THREE.MeshStandardMaterial({ color: "#77766a", roughness: 1 });
-  const shrubMaterial = new THREE.MeshStandardMaterial({ color: "#526d43", roughness: 1 });
+  const rockTexture = createProceduralTexture(512, [
+    [65, 67, 61], [91, 91, 82], [119, 115, 101], [77, 82, 76],
+  ], 4, 307);
+  const shrubTexture = createProceduralTexture(512, [
+    [40, 65, 35], [57, 82, 43], [78, 99, 53], [91, 108, 61],
+  ], 4, 311);
+  const rockMaterial = new THREE.MeshStandardMaterial({
+    color: "#c2bfb1",
+    map: rockTexture,
+    bumpMap: rockTexture,
+    bumpScale: 0.11,
+    roughness: 1,
+  });
+  const shrubMaterial = new THREE.MeshStandardMaterial({
+    color: "#b7c49f",
+    map: shrubTexture,
+    roughness: 1,
+  });
   const fernMaterial = new THREE.MeshStandardMaterial({
     color: "#587d48",
     side: THREE.DoubleSide,
@@ -549,17 +592,17 @@ function createForestFloor(seed: number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: "#8a7955", side: THREE.DoubleSide, roughness: 1 }),
   ];
 
-  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 250, seed + 1, 0.22, 1.25, 0.2);
-  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 48, seed + 17, 1.05, 2.35, 0.38);
-  addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 290, seed + 2, 0.45, 1.4, 0.62);
-  addNaturalInstances(floor, createFernGeometry(), fernMaterial, 340, seed + 3, 0.8, 1.85, 0.02);
-  addNaturalInstances(floor, createGrassGeometry(), grassMaterial, 1250, seed + 21, 0.55, 1.45, 0.01);
+  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 520, seed + 1, 0.22, 1.45, 0.2);
+  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 110, seed + 17, 1.05, 2.65, 0.38);
+  addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 620, seed + 2, 0.45, 1.55, 0.62);
+  addNaturalInstances(floor, createFernGeometry(), fernMaterial, 760, seed + 3, 0.8, 1.95, 0.02);
+  addNaturalInstances(floor, createGrassGeometry(), grassMaterial, 3200, seed + 21, 0.55, 1.55, 0.01);
 
   const leafGeometry = createLeafLitterGeometry();
   for (let materialIndex = 0; materialIndex < leafMaterials.length; materialIndex += 1) {
-    const leaves = new THREE.InstancedMesh(leafGeometry, leafMaterials[materialIndex], 260);
+    const leaves = new THREE.InstancedMesh(leafGeometry, leafMaterials[materialIndex], 420);
     const leafDummy = new THREE.Object3D();
-    for (let index = 0; index < 260; index += 1) {
+    for (let index = 0; index < 420; index += 1) {
       const x = (hash(index, seed + 31 + materialIndex, 3) - 0.5) * (WORLD_SIZE - 8);
       const z = (hash(index, seed + 31 + materialIndex, 7) - 0.5) * (WORLD_SIZE - 8);
       const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
@@ -577,12 +620,12 @@ function createForestFloor(seed: number): THREE.Group {
 
   const stemGeometry = new THREE.CylinderGeometry(0.035, 0.055, 0.28, 7);
   const capGeometry = new THREE.SphereGeometry(1, 10, 7);
-  const stems = new THREE.InstancedMesh(stemGeometry, mushroomStem, 70);
-  const caps = new THREE.InstancedMesh(capGeometry, mushroomCap, 70);
+  const stems = new THREE.InstancedMesh(stemGeometry, mushroomStem, 130);
+  const caps = new THREE.InstancedMesh(capGeometry, mushroomCap, 130);
   const dummy = new THREE.Object3D();
   let mushroomCount = 0;
 
-  for (let index = 0; index < 140 && mushroomCount < 70; index += 1) {
+  for (let index = 0; index < 260 && mushroomCount < 130; index += 1) {
     const x = (hash(index, seed + 9, 3) - 0.5) * (WORLD_SIZE - 10);
     const z = (hash(index, seed + 9, 7) - 0.5) * (WORLD_SIZE - 10);
     const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
@@ -629,9 +672,10 @@ export function createSylvariaTerrain(): THREE.Group {
   const groundMaterial = new THREE.MeshStandardMaterial({
     map: groundTexture,
     bumpMap: groundTexture,
-    bumpScale: 0.12,
-    roughness: 0.98,
+    bumpScale: 0.2,
+    roughness: 1,
     metalness: 0,
+    vertexColors: true,
   });
 
   const terrain = createHeightfieldTerrain(
@@ -645,6 +689,37 @@ export function createSylvariaTerrain(): THREE.Group {
     groundMaterial,
   );
   terrain.name = "Sylvaria_Natural_Rolling_Terrain";
+
+  // Teinte le relief selon l'altitude et la pente : sols plus humides dans
+  // les creux, herbe sur les pentes douces, roche sur les ruptures de pente.
+  const terrainGeometry = terrain.geometry;
+  const terrainPositions = terrainGeometry.getAttribute("position");
+  const terrainNormals = terrainGeometry.getAttribute("normal");
+  const terrainColors = new Float32Array(terrainPositions.count * 3);
+  const minHeight = Math.min(...Array.from(heights));
+  const maxHeight = Math.max(...Array.from(heights));
+  const wetSoil = new THREE.Color("#71806a");
+  const forestSoil = new THREE.Color("#a1a17a");
+  const highGrass = new THREE.Color("#b1ad87");
+  const exposedStone = new THREE.Color("#b9b5a8");
+
+  for (let index = 0; index < terrainPositions.count; index += 1) {
+    const elevation = THREE.MathUtils.clamp(
+      (terrainPositions.getY(index) - minHeight) / Math.max(0.001, maxHeight - minHeight),
+      0,
+      1,
+    );
+    const steepness = THREE.MathUtils.clamp(1 - terrainNormals.getY(index), 0, 1);
+    const color = wetSoil.clone().lerp(forestSoil, THREE.MathUtils.smoothstep(elevation, 0.08, 0.52));
+    color.lerp(highGrass, THREE.MathUtils.smoothstep(elevation, 0.55, 0.88) * 0.42);
+    color.lerp(exposedStone, THREE.MathUtils.smoothstep(steepness, 0.22, 0.62) * 0.78);
+    const offset = index * 3;
+    terrainColors[offset] = color.r;
+    terrainColors[offset + 1] = color.g;
+    terrainColors[offset + 2] = color.b;
+  }
+
+  terrainGeometry.setAttribute("color", new THREE.BufferAttribute(terrainColors, 3));
   group.add(terrain);
   group.add(createForest(307));
   group.add(createForestFloor(619));
