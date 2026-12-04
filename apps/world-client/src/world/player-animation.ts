@@ -1,7 +1,15 @@
 import * as THREE from "three";
 
 export type PlayerAnimationState = "idle" | "walk" | "run" | "walk_carry";
-export type PlayerSpecialAction = "spell_idle" | "zombie_idle";
+export type PlayerSpecialAction =
+  | "jump"
+  | "push"
+  | "sitting_idle"
+  | "sitting_talking"
+  | "spell_idle"
+  | "spell_shoot"
+  | "fatigued_or_injured_idle";
+
 export type PlayerAnimationId = PlayerAnimationState | PlayerSpecialAction;
 
 export type PlayerAnimationClips = Partial<
@@ -25,16 +33,34 @@ export class PlayerAnimationController {
   ) {
     this.mixer = new THREE.AnimationMixer(characterRoot);
 
-    for (const id of [
+    const ids: PlayerAnimationId[] = [
       "idle",
       "walk",
       "run",
       "walk_carry",
+      "jump",
+      "push",
+      "sitting_idle",
+      "sitting_talking",
       "spell_idle",
-      "zombie_idle",
-    ] as const) {
+      "spell_shoot",
+      "fatigued_or_injured_idle",
+    ];
+
+    for (const id of ids) {
       const clip = clips[id];
-      if (clip) this.actions.set(id, this.mixer.clipAction(clip));
+      if (!clip) continue;
+
+      const action = this.mixer.clipAction(clip);
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      action.clampWhenFinished = false;
+
+      if (id === "spell_shoot") {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      }
+
+      this.actions.set(id, action);
     }
   }
 
@@ -48,7 +74,7 @@ export class PlayerAnimationController {
   }
 
   stopSpecialAction(): void {
-    if (this.activeState !== "spell_idle" && this.activeState !== "zombie_idle") {
+    if (this.activeState === null || ["idle", "walk", "run", "walk_carry"].includes(this.activeState)) {
       return;
     }
     this.activeAction?.fadeOut(this.crossFadeSeconds);
