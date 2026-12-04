@@ -28,8 +28,16 @@ npm run preview
 
 ## État actuel
 
-Cette première fondation initialise le renderer WebGL, la scène, la caméra, l'éclairage, le redimensionnement et les contrôles d'inspection OrbitControls.
+La fondation comprend :
 
-Aucun décor, lieu, biome, relief, personnage ou contenu géographique n'est préchargé. La scène reste volontairement neutre tant que les ressources 3D et les données du monde n'ont pas été validées.
+- renderer WebGL, caméra et contrôles OrbitControls ;
+- éclairage et brume atmosphérique ;
+- profil de données de Sylvaria basé sur les environnements, la végétation et l'hydrographie déjà validés ;
+- chargement d'une scène GLB via `GLTFLoader` ;
+- repères techniques activables avec `?debug`.
 
-L'option `?debug` affiche une grille et des axes de repérage techniques, qui ne font pas partie du monde canonique.
+Le modèle `public/assets/worlds/sylvaria/sylvaria.glb` n'est pas encore fourni. En son absence, le client reste volontairement sans terrain ni décor fictif. La géographie et la composition spatiale devront être construites à partir de références validées.
+
+Aucun contenu concret n'est préchargé dans le profil : les noms de cours d'eau et de lacs sont des données canoniques, pas des coordonnées ni des placements sur une carte.
+
+Le calendrier d'Etheria utilise cinq cycles de vingt-quatre jours et ne possède pas de saisons calendaires.
