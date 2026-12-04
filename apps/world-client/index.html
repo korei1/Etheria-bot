@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101914" />
+    <meta
+      name="description"
+      content="Client 3D du monde Etheria."
+    />
+    <title>Etheria · Monde 3D</title>
+  </head>
+  <body>
+    <main id="app" aria-label="Client 3D Etheria">
+      <canvas id="world-canvas" aria-label="Vue 3D du monde Etheria"></canvas>
+      <section class="world-status" aria-live="polite">
+        <p class="eyebrow">ETHERIA · CLIENT 3D</p>
+        <h1>Le monde prend forme.</h1>
+        <p id="engine-status">Initialisation du moteur 3D…</p>
+      </section>
+      <p class="controls-hint">Souris : rotation · Molette : zoom · Clic droit : déplacement caméra</p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
