@@ -519,7 +519,6 @@ function createLeafLitterGeometry(): THREE.BufferGeometry {
   shape.quadraticCurveTo(0.13, 0.16, 0, 0.42);
   shape.quadraticCurveTo(-0.13, 0.16, 0, 0);
   const geometry = new THREE.ShapeGeometry(shape, 5);
-  geometry.rotateX(-Math.PI / 2);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
