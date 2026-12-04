@@ -139,6 +139,8 @@ function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeome
   }
 
   geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
   return geometry;
 }
 
@@ -169,6 +171,8 @@ function createTree(
   }
 
   trunkGeometry.computeVertexNormals();
+  trunkGeometry.computeBoundingBox();
+  trunkGeometry.computeBoundingSphere();
   const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
   trunk.position.y = trunkHeight * 0.5;
   trunk.castShadow = true;
