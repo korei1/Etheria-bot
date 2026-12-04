@@ -95,6 +95,7 @@ export class PlayerMovementController {
     const input = this.readInput();
     if (delta === 0 || (input.forward === 0 && input.right === 0)) {
       this.animations?.setMovementState("idle");
+      this.animations?.update(delta);
       this.updateCameraTarget();
       return;
     }
@@ -103,6 +104,7 @@ export class PlayerMovementController {
     this.forward.y = 0;
     if (this.forward.lengthSq() < 0.000001) {
       this.animations?.setMovementState("idle");
+      this.animations?.update(delta);
       return;
     }
     this.forward.normalize();
@@ -129,6 +131,7 @@ export class PlayerMovementController {
         ? "walk_carry"
         : "walk";
     this.animations?.setMovementState(state);
+    this.animations?.update(delta);
     this.updateCameraTarget();
   }
 
