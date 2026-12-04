@@ -152,10 +152,10 @@ function createTree(
   trunkMaterial: THREE.MeshStandardMaterial,
 ): THREE.Group {
   const tree = new THREE.Group();
-  const trunkHeight = height * 0.58;
+  const trunkHeight = height * 0.62;
   const trunkGeometry = new THREE.CylinderGeometry(
-    height * 0.018,
-    height * 0.043,
+    height * 0.024,
+    height * 0.052,
     trunkHeight,
     10,
     5,
@@ -184,9 +184,9 @@ function createTree(
     leafMaterial,
   );
   canopy.scale.set(
-    height * (conifer ? 0.34 : 0.42),
-    height * (conifer ? 0.49 : 0.37),
-    height * (conifer ? 0.34 : 0.42),
+    height * (conifer ? 0.39 : 0.48),
+    height * (conifer ? 0.52 : 0.40),
+    height * (conifer ? 0.39 : 0.48),
   );
   canopy.position.y = trunkHeight + height * 0.22;
   canopy.castShadow = true;
@@ -222,13 +222,13 @@ function createForest(seed: number): THREE.Group {
     roughness: 1,
   });
 
-  const spacing = 12;
+  const spacing = 8.5;
   let treeIndex = 0;
 
   for (let z = -WORLD_SIZE / 2 + 5; z < WORLD_SIZE / 2 - 5; z += spacing) {
     for (let x = -WORLD_SIZE / 2 + 5; x < WORLD_SIZE / 2 - 5; x += spacing) {
-      const jitterX = (hash(treeIndex, seed, 3) - 0.5) * 8;
-      const jitterZ = (hash(treeIndex, seed, 7) - 0.5) * 8;
+      const jitterX = (hash(treeIndex, seed, 3) - 0.5) * 10;
+      const jitterZ = (hash(treeIndex, seed, 7) - 0.5) * 10;
       const worldX = x + jitterX;
       const worldZ = z + jitterZ;
       const normalizedX = worldX / WORLD_SIZE;
@@ -238,13 +238,13 @@ function createForest(seed: number): THREE.Group {
       const slopeZ = sampleRelief(normalizedX, normalizedZ + 0.006) - groundY;
       const slope = Math.hypot(slopeX, slopeZ);
 
-      if (hash(treeIndex, seed, 13) > 0.78 || slope > 0.42) {
+      if (hash(treeIndex, seed, 13) > 0.70 || slope > 0.42) {
         treeIndex += 1;
         continue;
       }
 
       const conifer = hash(treeIndex, seed, 19) > 0.58;
-      const height = 5.2 + hash(treeIndex, seed, 23) * 3.8;
+      const height = 13 + hash(treeIndex, seed, 23) * 10;
       const materialIndex = Math.floor(hash(treeIndex, seed, 31) * leafMaterials.length);
       const tree = createTree(
         treeIndex + seed,
@@ -255,7 +255,7 @@ function createForest(seed: number): THREE.Group {
       );
       tree.position.set(worldX, groundY - 0.15, worldZ);
       tree.rotation.y = hash(treeIndex, seed, 43) * Math.PI * 2;
-      const scale = 0.78 + hash(treeIndex, seed, 47) * 0.42;
+      const scale = 0.82 + hash(treeIndex, seed, 47) * 0.46;
       tree.scale.setScalar(scale);
       forest.add(tree);
       treeIndex += 1;
@@ -263,6 +263,225 @@ function createForest(seed: number): THREE.Group {
   }
 
   return forest;
+}
+
+
+
+function createFernGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let leaf = 0; leaf < 9; leaf += 1) {
+    const angle = (leaf / 9) * Math.PI * 2;
+    const length = 0.58 + (leaf % 3) * 0.12;
+    const rise = 0.24 + (leaf % 4) * 0.07;
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    const px = -dz * 0.075;
+    const pz = dx * 0.075;
+    const base = positions.length / 3;
+
+    positions.push(
+      0, 0.08, 0,
+      dx * length * 0.55 + px, rise * 0.55, dz * length * 0.55 + pz,
+      dx * length * 0.55 - px, rise * 0.55, dz * length * 0.55 - pz,
+      dx * length, rise, dz * length,
+    );
+    indices.push(base, base + 1, base + 3, base, base + 3, base + 2);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function createIrregularRockGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.IcosahedronGeometry(1, 2);
+  const position = geometry.getAttribute("position");
+
+  for (let index = 0; index < position.count; index += 1) {
+    const x = position.getX(index);
+    const y = position.getY(index);
+    const z = position.getZ(index);
+    const variation = 1 + valueNoise(x * 3.8 + 4, z * 3.8 - 2, 83) * 0.17;
+    position.setXYZ(index, x * variation, y * variation * (0.72 + hash(index, 9, 17) * 0.3), z * variation);
+  }
+
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function createShrubGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.IcosahedronGeometry(1, 2);
+  const position = geometry.getAttribute("position");
+
+  for (let index = 0; index < position.count; index += 1) {
+    const x = position.getX(index);
+    const y = position.getY(index);
+    const z = position.getZ(index);
+    const irregularity = 1 + Math.sin(x * 8 + z * 5) * 0.075 + valueNoise(x * 5, z * 5, 97) * 0.08;
+    position.setXYZ(index, x * irregularity, y * irregularity * 0.82, z * irregularity);
+  }
+
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function addNaturalInstances(
+  parent: THREE.Group,
+  geometry: THREE.BufferGeometry,
+  material: THREE.MeshStandardMaterial,
+  count: number,
+  seed: number,
+  minScale: number,
+  maxScale: number,
+  yOffset: number,
+): void {
+  const instances = new THREE.InstancedMesh(geometry, material, count);
+  const dummy = new THREE.Object3D();
+  let placed = 0;
+
+  for (let index = 0; index < count * 2 && placed < count; index += 1) {
+    const x = (hash(index, seed, 5) - 0.5) * (WORLD_SIZE - 8);
+    const z = (hash(index, seed, 11) - 0.5) * (WORLD_SIZE - 8);
+    const nx = x / WORLD_SIZE;
+    const nz = z / WORLD_SIZE;
+    const groundY = sampleRelief(nx, nz);
+    const slopeX = sampleRelief(nx + 0.006, nz) - groundY;
+    const slopeZ = sampleRelief(nx, nz + 0.006) - groundY;
+
+    if (Math.hypot(slopeX, slopeZ) > 0.62) continue;
+
+    const scale = minScale + hash(index, seed, 19) * (maxScale - minScale);
+    dummy.position.set(x, groundY + yOffset * scale, z);
+    dummy.rotation.set(
+      (hash(index, seed, 23) - 0.5) * 0.45,
+      hash(index, seed, 29) * Math.PI * 2,
+      (hash(index, seed, 31) - 0.5) * 0.45,
+    );
+    dummy.scale.set(
+      scale * (0.75 + hash(index, seed, 37) * 0.65),
+      scale * (0.7 + hash(index, seed, 41) * 0.55),
+      scale * (0.75 + hash(index, seed, 43) * 0.65),
+    );
+    dummy.updateMatrix();
+    instances.setMatrixAt(placed, dummy.matrix);
+    if (instances.instanceColor) {
+      instances.setColorAt(placed, new THREE.Color().setHSL(
+        0.25 + hash(index, seed, 47) * 0.08,
+        0.16 + hash(index, seed, 53) * 0.18,
+        0.28 + hash(index, seed, 59) * 0.2,
+      ));
+    }
+    placed += 1;
+  }
+
+  instances.count = placed;
+  instances.instanceMatrix.needsUpdate = true;
+  if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
+  instances.castShadow = false;
+  instances.receiveShadow = true;
+  parent.add(instances);
+}
+
+function createFallenLogs(seed: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "Sylvaria_Fallen_Timber";
+  const wood = new THREE.MeshStandardMaterial({ color: "#594638", roughness: 1 });
+  const moss = new THREE.MeshStandardMaterial({ color: "#526b43", roughness: 1 });
+  const logGeometry = new THREE.CylinderGeometry(0.28, 0.38, 1, 9, 3);
+  const mossGeometry = new THREE.SphereGeometry(1, 8, 6);
+
+  for (let index = 0; index < 28; index += 1) {
+    const x = (hash(index, seed, 3) - 0.5) * (WORLD_SIZE - 14);
+    const z = (hash(index, seed, 7) - 0.5) * (WORLD_SIZE - 14);
+    const nx = x / WORLD_SIZE;
+    const nz = z / WORLD_SIZE;
+    const groundY = sampleRelief(nx, nz);
+    const length = 2.8 + hash(index, seed, 13) * 4.5;
+    const log = new THREE.Mesh(logGeometry, wood);
+    log.scale.set(1, length, 1);
+    log.rotation.set(
+      (hash(index, seed, 17) - 0.5) * 0.16,
+      hash(index, seed, 19) * Math.PI * 2,
+      Math.PI / 2 + (hash(index, seed, 23) - 0.5) * 0.18,
+    );
+    log.position.set(x, groundY + 0.28, z);
+    log.castShadow = true;
+    log.receiveShadow = true;
+    group.add(log);
+
+    if (index % 2 === 0) {
+      const mossPatch = new THREE.Mesh(mossGeometry, moss);
+      mossPatch.scale.set(length * 0.22, 0.12, 0.34);
+      mossPatch.position.set(x + 0.3, groundY + 0.54, z - 0.2);
+      mossPatch.rotation.y = log.rotation.y;
+      group.add(mossPatch);
+    }
+  }
+
+  return group;
+}
+
+function createForestFloor(seed: number): THREE.Group {
+  const floor = new THREE.Group();
+  floor.name = "Sylvaria_Forest_Floor";
+
+  const rockMaterial = new THREE.MeshStandardMaterial({ color: "#77766a", roughness: 1 });
+  const shrubMaterial = new THREE.MeshStandardMaterial({ color: "#526d43", roughness: 1 });
+  const fernMaterial = new THREE.MeshStandardMaterial({
+    color: "#587d48",
+    side: THREE.DoubleSide,
+    roughness: 0.94,
+  });
+  const mushroomStem = new THREE.MeshStandardMaterial({ color: "#c5b99d", roughness: 1 });
+  const mushroomCap = new THREE.MeshStandardMaterial({ color: "#80664e", roughness: 0.95 });
+
+  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 190, seed + 1, 0.25, 1.15, 0.2);
+  addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 230, seed + 2, 0.45, 1.25, 0.62);
+  addNaturalInstances(floor, createFernGeometry(), fernMaterial, 260, seed + 3, 0.8, 1.7, 0.02);
+
+  const stemGeometry = new THREE.CylinderGeometry(0.035, 0.055, 0.28, 7);
+  const capGeometry = new THREE.SphereGeometry(1, 10, 7);
+  const stems = new THREE.InstancedMesh(stemGeometry, mushroomStem, 70);
+  const caps = new THREE.InstancedMesh(capGeometry, mushroomCap, 70);
+  const dummy = new THREE.Object3D();
+  let mushroomCount = 0;
+
+  for (let index = 0; index < 140 && mushroomCount < 70; index += 1) {
+    const x = (hash(index, seed + 9, 3) - 0.5) * (WORLD_SIZE - 10);
+    const z = (hash(index, seed + 9, 7) - 0.5) * (WORLD_SIZE - 10);
+    const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
+    const scale = 0.55 + hash(index, seed + 9, 13) * 0.9;
+
+    dummy.position.set(x, groundY + 0.14 * scale, z);
+    dummy.rotation.y = hash(index, seed + 9, 17) * Math.PI * 2;
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    stems.setMatrixAt(mushroomCount, dummy.matrix);
+
+    dummy.position.y = groundY + 0.31 * scale;
+    dummy.scale.set(0.16 * scale, 0.095 * scale, 0.16 * scale);
+    dummy.updateMatrix();
+    caps.setMatrixAt(mushroomCount, dummy.matrix);
+    mushroomCount += 1;
+  }
+
+  stems.count = mushroomCount;
+  caps.count = mushroomCount;
+  stems.instanceMatrix.needsUpdate = true;
+  caps.instanceMatrix.needsUpdate = true;
+  floor.add(stems, caps);
+  floor.add(createFallenLogs(seed + 11));
+  return floor;
 }
 
 export function createSylvariaTerrain(): THREE.Group {
@@ -302,6 +521,7 @@ export function createSylvariaTerrain(): THREE.Group {
   terrain.name = "Sylvaria_Natural_Rolling_Terrain";
   group.add(terrain);
   group.add(createForest(307));
+  group.add(createForestFloor(619));
 
   return group;
 }
