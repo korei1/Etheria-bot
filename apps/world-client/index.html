@@ -18,7 +18,21 @@
         <h1>Le monde prend forme.</h1>
         <p id="engine-status">Initialisation du moteur 3D…</p>
       </section>
-      <p class="controls-hint">Souris : rotation · Molette : zoom · Clic droit : déplacement caméra</p>
+      <section class="character-controls" aria-label="Contrôles du personnage">
+        <div class="animation-buttons" aria-label="Animations disponibles">
+          <button type="button" data-animation="idle" aria-pressed="true">Repos</button>
+          <button type="button" data-animation="walk" aria-pressed="false">Marche</button>
+        </div>
+        <div class="movement-pad" aria-label="Déplacement tactile">
+          <button type="button" data-move="forward" aria-label="Avancer">↑</button>
+          <div class="movement-row">
+            <button type="button" data-move="left" aria-label="Aller à gauche">←</button>
+            <button type="button" data-move="back" aria-label="Reculer">↓</button>
+            <button type="button" data-move="right" aria-label="Aller à droite">→</button>
+          </div>
+        </div>
+      </section>
+      <p class="controls-hint">WASD / flèches : déplacement · Souris : caméra · Molette : zoom</p>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
