@@ -14,6 +14,10 @@ if (!canvas || !status) {
 
 const { scene } = createWorldScene();
 scene.add(createSylvariaTerrain());
+const pondWater = scene.getObjectByName("Sylvaria_Pond_Water") as THREE.Mesh<
+  THREE.BufferGeometry,
+  THREE.ShaderMaterial
+> | null;
 
 const camera = new THREE.PerspectiveCamera(
   55,
@@ -70,6 +74,10 @@ function resize(): void {
 function render(): void {
   if (isDisposed) return;
   controls.update();
+  if (pondWater) {
+    const waterTime = pondWater.material.uniforms["time"];
+    if (waterTime) waterTime.value = performance.now() * 0.000035;
+  }
   renderer.render(scene, camera);
   animationFrame = window.requestAnimationFrame(render);
 }
