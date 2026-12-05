@@ -1050,18 +1050,31 @@ function createGrassGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
 
-  // Irregular overlapping blades make each tuft wider, without a tiled or grid-like silhouette.
-  const bladeCount = 11;
+  // Mélange de brins adultes et de jeunes pousses fines pour casser
+  // l'effet de touffes toutes identiques sans créer de motif régulier.
+  const bladeCount = 16;
   for (let blade = 0; blade < bladeCount; blade += 1) {
-    const angle = (blade / bladeCount) * Math.PI * 2 + (blade % 4) * 0.23;
-    const height = (0.38 + (blade % 5) * 0.11) * 0.92;
-    const lean = 0.12 + (blade % 4) * 0.055;
+    const fineBlade = blade >= 10;
+    const angle = (blade / bladeCount) * Math.PI * 2 +
+      (hash(blade, 733, 41) - 0.5) * 0.48;
+    const height = fineBlade
+      ? 0.18 + hash(blade, 733, 43) * 0.30
+      : 0.28 + hash(blade, 733, 47) * 0.48;
+    const lean = (fineBlade ? 0.07 : 0.10) + hash(blade, 733, 53) * 0.13;
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     const sideX = -dz;
     const sideZ = dx;
     const base = positions.length / 3;
-    const widths = [0.105, 0.092, 0.066, 0.002];
+    const widthFactor = fineBlade
+      ? 0.22 + hash(blade, 733, 59) * 0.18
+      : 0.72 + hash(blade, 733, 61) * 0.48;
+    const widths = [
+      0.105 * widthFactor,
+      0.092 * widthFactor,
+      0.066 * widthFactor,
+      0.002 * widthFactor,
+    ];
     for (let segment = 0; segment < 4; segment += 1) {
       const t = segment / 3;
       const centerX = dx * (lean * t * t + Math.sin(t * Math.PI) * 0.03);
