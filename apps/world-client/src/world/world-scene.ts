@@ -26,12 +26,12 @@ export function createWorldScene(): WorldScene {
   sunLight.target.position.set(0, 0, 0);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.left = -184;
-  sunLight.shadow.camera.right = 184;
-  sunLight.shadow.camera.top = 184;
-  sunLight.shadow.camera.bottom = -184;
+  sunLight.shadow.camera.left = -230;
+  sunLight.shadow.camera.right = 230;
+  sunLight.shadow.camera.top = 230;
+  sunLight.shadow.camera.bottom = -230;
   sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 390;
+  sunLight.shadow.camera.far = 480;
   sunLight.shadow.bias = -0.00008;
   sunLight.shadow.normalBias = 0.025;
   sunLight.shadow.radius = 6;
