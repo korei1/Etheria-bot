@@ -2,8 +2,48 @@ import * as THREE from "three";
 
 const sylvariaWindClock = { value: 0 };
 
+interface WindDrivenTree {
+  tree: THREE.Group;
+  seed: number;
+  strength: number;
+  baseX: number;
+  baseZ: number;
+}
+
+const windDrivenTrees: WindDrivenTree[] = [];
+
+export function registerSylvariaTreeWind(
+  tree: THREE.Group,
+  seed: number,
+  strength = 1,
+): void {
+  windDrivenTrees.push({
+    tree,
+    seed,
+    strength,
+    baseX: tree.rotation.x,
+    baseZ: tree.rotation.z,
+  });
+}
+
 export function updateSylvariaWind(timeSeconds: number): void {
   sylvariaWindClock.value = timeSeconds;
+
+  // Le tronc, les branches et toute la couronne plient ensemble autour des racines.
+  // Une onde lente traverse la forêt, avec une variation douce d'un arbre à l'autre.
+  for (const entry of windDrivenTrees) {
+    const { tree, seed, strength, baseX, baseZ } = entry;
+    const x = tree.position.x;
+    const z = tree.position.z;
+    const phase = timeSeconds * 0.52 - x * 0.012 - z * 0.009 + seed * 0.37;
+    const gust = 0.58 + 0.42 * (
+      0.5 + 0.5 * Math.sin(timeSeconds * 0.19 - x * 0.004 + z * 0.003 + seed * 0.11)
+    );
+    const mainBend = Math.sin(phase) * 0.034 * gust * strength;
+    const secondaryBend = Math.sin(phase * 0.63 + 1.4) * 0.009 * strength;
+    tree.rotation.x = baseX + mainBend * 0.72;
+    tree.rotation.z = baseZ - mainBend + secondaryBend;
+  }
 }
 
 export function enableSylvariaGustWind(
@@ -54,5 +94,5 @@ export function enableSylvariaGustWind(
     material.userData.sylvariaWindShader = shader;
   };
 
-  material.customProgramCacheKey = () => `sylvaria-gust-wind-v3-${strength.toFixed(4)}`;
+  material.customProgramCacheKey = () => `sylvaria-gust-wind-v4-${strength.toFixed(4)}`;
 }
