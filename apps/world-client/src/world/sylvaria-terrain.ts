@@ -557,7 +557,6 @@ function createTree(
     const tierOffset = Math.floor(hash(Math.floor(seed), coniferVariant, 101) * 5) - 2;
     const tiers = Math.max(3, tierCounts[coniferVariant] + tierOffset);
     const spreadFactor = 0.82 + hash(Math.floor(seed), coniferVariant, 103) * 0.38;
-    const heightFactor = 0.84 + hash(Math.floor(seed), coniferVariant, 107) * 0.34;
     const foliageParts: THREE.BufferGeometry[] = [];
     const whorlRotation = hash(Math.floor(seed), coniferVariant, 109) * Math.PI * 2;
     const branchBaseLength = [0.34, 0.30, 0.43, 0.25][coniferVariant];
