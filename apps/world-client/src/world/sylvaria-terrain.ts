@@ -553,20 +553,68 @@ function createTree(
     // Les conifères sont construits branche par branche, et non comme des
     // cônes superposés. Chaque étage possède ses propres branches, courbures
     // et rameaux secondaires.
-    const tierCounts = [7, 10, 4, 6];
+    const tierCounts = [9, 12, 7, 10];
     const tierOffset = Math.floor(hash(Math.floor(seed), coniferVariant, 101) * 5) - 2;
-    const tiers = Math.max(3, tierCounts[coniferVariant] + tierOffset);
-    const spreadFactor = 0.82 + hash(Math.floor(seed), coniferVariant, 103) * 0.38;
+    const tiers = Math.max(5, tierCounts[coniferVariant] + tierOffset);
+    const spreadFactor = 0.94 + hash(Math.floor(seed), coniferVariant, 103) * 0.34;
     const foliageParts: THREE.BufferGeometry[] = [];
+    const needlePositions: number[] = [];
+    const needleIndices: number[] = [];
+    let needleVertexOffset = 0;
+    const addNeedleCluster = (
+      center: THREE.Vector3,
+      outward: THREE.Vector3,
+      tangent: THREE.Vector3,
+      clusterSeed: number,
+      sizeFactor = 1,
+    ) => {
+      const radial = outward.clone().normalize();
+      const along = tangent.clone().normalize();
+      let sideAxis = new THREE.Vector3().crossVectors(along, radial);
+      if (sideAxis.lengthSq() < 0.0001) sideAxis = new THREE.Vector3(1, 0, 0);
+      sideAxis.normalize();
+      const depthAxis = new THREE.Vector3().crossVectors(radial, sideAxis).normalize();
+      const needleCount = 5 + Math.floor(hash(clusterSeed, seed, 211) * 3);
+      for (let needle = 0; needle < needleCount; needle += 1) {
+        const angle = needle / needleCount * Math.PI * 2 +
+          hash(needle, clusterSeed, 223) * 0.72;
+        const direction = radial.clone().multiplyScalar(0.58)
+          .addScaledVector(sideAxis, Math.cos(angle) * 0.48)
+          .addScaledVector(depthAxis, Math.sin(angle) * 0.48)
+          .add(new THREE.Vector3(0, 0.16 + hash(needle, clusterSeed, 227) * 0.24, 0))
+          .normalize();
+        const needleLength = height * (0.014 + hash(needle, clusterSeed, 229) * 0.009) * sizeFactor;
+        const bladeWidth = needleLength * (0.16 + hash(needle, clusterSeed, 233) * 0.08);
+        let widthAxis = new THREE.Vector3().crossVectors(direction, along);
+        if (widthAxis.lengthSq() < 0.0001) widthAxis = new THREE.Vector3().crossVectors(direction, new THREE.Vector3(0, 1, 0));
+        widthAxis.normalize();
+        const base = center.clone().addScaledVector(direction, needleLength * 0.025);
+        const middle = center.clone().addScaledVector(direction, needleLength * 0.52);
+        const tip = center.clone().addScaledVector(direction, needleLength);
+        const left = middle.clone().addScaledVector(widthAxis, bladeWidth);
+        const right = middle.clone().addScaledVector(widthAxis, -bladeWidth);
+        needlePositions.push(
+          base.x, base.y, base.z,
+          left.x, left.y, left.z,
+          tip.x, tip.y, tip.z,
+          right.x, right.y, right.z,
+        );
+        needleIndices.push(
+          needleVertexOffset, needleVertexOffset + 1, needleVertexOffset + 2,
+          needleVertexOffset, needleVertexOffset + 2, needleVertexOffset + 3,
+        );
+        needleVertexOffset += 4;
+      }
+    };
     const whorlRotation = hash(Math.floor(seed), coniferVariant, 109) * Math.PI * 2;
-    const branchBaseLength = [0.34, 0.30, 0.43, 0.25][coniferVariant];
+    const branchBaseLength = [0.39, 0.35, 0.46, 0.30][coniferVariant];
     const branchRise = [0.035, 0.095, -0.035, 0.14][coniferVariant];
     const branchDroop = [0.12, 0.035, 0.015, 0.025][coniferVariant];
 
     for (let tier = 0; tier < tiers; tier += 1) {
       const t = tier / Math.max(1, tiers - 1);
       const crownFactor = Math.pow(1 - t, coniferVariant === 2 ? 0.72 : 0.9);
-      const branchCount = Math.max(3, [6, 7, 5, 5][coniferVariant] +
+      const branchCount = Math.max(6, [8, 9, 7, 7][coniferVariant] +
         Math.floor(hash(tier, Math.floor(seed), 113) * 4) - 1);
       const tierY = trunkHeight * (0.24 + t * (coniferVariant === 2 ? 0.94 : 0.88)) +
         (hash(tier, Math.floor(seed), 127) - 0.5) * height * 0.018;
@@ -593,6 +641,24 @@ function createTree(
         const branchRadius = height * (0.0085 + hash(branchSeed, seed, 157) * 0.0035);
         foliageParts.push(createTaperedTube(branchCurve, 10, 5, branchRadius, height * 0.001));
 
+        // Les aiguilles sont regroupées le long de chaque branche mère :
+        // elles se chevauchent pour former une couronne épaisse, sans masquer
+        // la structure réelle des branches.
+        const branchTangent = branchCurve.getTangentAt(0.5);
+        for (let cluster = 0; cluster < 6; cluster += 1) {
+          const along = 0.16 + cluster * 0.145;
+          const needleAnchor = branchCurve.getPointAt(along);
+          const radial = new THREE.Vector3(needleAnchor.x, 0, needleAnchor.z);
+          if (radial.lengthSq() < 0.0001) radial.set(dx, 0, dz);
+          addNeedleCluster(
+            needleAnchor,
+            radial,
+            branchTangent,
+            branchSeed * 17 + cluster,
+            1.08 - t * 0.22,
+          );
+        }
+
         // Les rameaux partent réellement de la branche mère. Leur longueur,
         // leur inclinaison et leur nombre changent d'une branche à l'autre.
         const twigCount = 2 + Math.floor(hash(branchSeed, seed, 163) * 3);
@@ -616,11 +682,24 @@ function createTree(
             branchRadius * (0.48 + hash(twig, branchSeed, 179) * 0.16),
             height * 0.00055,
           ));
+          for (let cluster = 0; cluster < 2; cluster += 1) {
+            const alongTwig = 0.36 + cluster * 0.38;
+            const needleAnchor = twigCurve.getPointAt(alongTwig);
+            const radial = new THREE.Vector3(needleAnchor.x, 0, needleAnchor.z);
+            if (radial.lengthSq() < 0.0001) radial.set(dx, 0, dz);
+            addNeedleCluster(
+              needleAnchor,
+              radial,
+              twigCurve.getTangentAt(alongTwig),
+              branchSeed * 29 + twig * 7 + cluster,
+              0.82,
+            );
+          }
         }
 
         // De petits rameaux terminaux prolongent la silhouette en aiguilles
         // fines, avec des pointes orientées vers l'extérieur et légèrement haut.
-        const sprayCount = 3 + Math.floor(hash(branchSeed, seed, 181) * 3);
+        const sprayCount = 4 + Math.floor(hash(branchSeed, seed, 181) * 4);
         for (let spray = 0; spray < sprayCount; spray += 1) {
           const along = 0.48 + (spray / Math.max(1, sprayCount - 1)) * 0.48;
           const sprayStart = branchCurve.getPointAt(along);
@@ -643,6 +722,14 @@ function createTree(
         }
       }
     }
+
+    const needleGeometry = new THREE.BufferGeometry();
+    needleGeometry.setAttribute("position", new THREE.Float32BufferAttribute(needlePositions, 3));
+    needleGeometry.setIndex(needleIndices);
+    needleGeometry.computeVertexNormals();
+    needleGeometry.computeBoundingBox();
+    needleGeometry.computeBoundingSphere();
+    foliageParts.push(needleGeometry);
 
     const foliage = new THREE.Mesh(mergeTreeGeometries(foliageParts), leafMaterial);
     foliage.castShadow = true;
@@ -725,10 +812,10 @@ function createForest(seed: number): THREE.Group {
   ];
   for (const material of leafMaterials) enableSylvariaGustWind(material, 0.14);
   const coniferMaterials = [
-    new THREE.MeshStandardMaterial({ color: "#456b4b", map: foliageTexture, roughness: 1 }),
-    new THREE.MeshStandardMaterial({ color: "#365b43", map: foliageTexture, roughness: 1 }),
-    new THREE.MeshStandardMaterial({ color: "#58734b", map: foliageTexture, roughness: 1 }),
-    new THREE.MeshStandardMaterial({ color: "#294c3a", map: foliageTexture, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: "#456b4b", map: foliageTexture, roughness: 1, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: "#365b43", map: foliageTexture, roughness: 1, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: "#58734b", map: foliageTexture, roughness: 1, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: "#294c3a", map: foliageTexture, roughness: 1, side: THREE.DoubleSide }),
   ];
   for (const material of coniferMaterials) enableSylvariaGustWind(material, 0.10);
   const trunkMaterial = new THREE.MeshStandardMaterial({
