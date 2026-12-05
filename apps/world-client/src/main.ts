@@ -9,8 +9,6 @@ import "./styles.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#world-canvas");
 const status = document.querySelector<HTMLElement>("#engine-status");
-const animationButtons = document.querySelectorAll<HTMLButtonElement>("[data-animation]");
-const movementButtons = document.querySelectorAll<HTMLButtonElement>("[data-move]");
 
 if (!canvas || !status) {
   throw new Error("Éléments HTML requis introuvables pour initialiser Etheria.");
@@ -93,20 +91,6 @@ window.addEventListener("keydown", onKeyDown);
 window.addEventListener("keyup", onKeyUp);
 window.addEventListener("blur", () => pressed.clear());
 
-for (const button of movementButtons) {
-  const direction = button.dataset.move;
-  if (!direction) continue;
-  button.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    button.setPointerCapture(event.pointerId);
-    setMovement(direction, true);
-  });
-  const release = () => setMovement(direction, false);
-  button.addEventListener("pointerup", release);
-  button.addEventListener("pointercancel", release);
-  button.addEventListener("lostpointercapture", release);
-}
-
 let ariaMixer: THREE.AnimationMixer | null = null;
 let ariaModel: THREE.Group | null = null;
 let idleAction: THREE.AnimationAction | null = null;
@@ -124,9 +108,6 @@ function playAriaAnimation(name: "idle" | "walk"): void {
   activeAction?.fadeOut(0.22);
   next.play();
   activeAction = next;
-  for (const button of animationButtons) {
-    button.setAttribute("aria-pressed", String(button.dataset.animation === name));
-  }
 }
 
 void loadAriaCharacter()
@@ -146,13 +127,6 @@ void loadAriaCharacter()
     console.error("Impossible de charger Aria :", error);
     status.textContent = `${sylvariaProfile.displayName} · erreur de chargement du personnage.`;
   });
-
-for (const button of animationButtons) {
-  button.addEventListener("click", () => {
-    const name = button.dataset.animation;
-    if (name === "idle" || name === "walk") playAriaAnimation(name);
-  });
-}
 
 function resize(): void {
   camera.aspect = window.innerWidth / window.innerHeight;
