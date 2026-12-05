@@ -174,17 +174,17 @@ export function createSylvariaDeer(groundHeight: (x: number, z: number) => numbe
     { t: 0.25, width: 0.26, height: 0.31, centerY: 1.08, centerZ: 0.48 },
     { t: 0.65, width: 0.30, height: 0.34, centerY: 1.04, centerZ: 0.18 },
     { t: 1, width: 0.04, height: 0.05, centerY: 1.08, centerZ: -0.03 },
-  ], 32, 36), coatLight);
+  ], 32, 36), coat);
   chest.castShadow = true;
   deer.add(chest);
 
   // Cou incliné vers l'avant, puis tête allongée : surfaces continues et lissées.
   const neck = new THREE.Mesh(makeOrganicTube([
-    new THREE.Vector3(0, 1.35, 0.56),
-    new THREE.Vector3(0, 1.55, 0.82),
+    new THREE.Vector3(0, 1.29, 0.50),
+    new THREE.Vector3(0, 1.56, 0.82),
     new THREE.Vector3(0, 1.88, 1.03),
     new THREE.Vector3(0, 2.12, 1.17),
-    new THREE.Vector3(0, 2.19, 1.28),
+    new THREE.Vector3(0, 2.17, 1.25),
   ], [0.34, 0.30, 0.235, 0.18, 0.13], 24, 40), coat);
   neck.castShadow = true;
   neck.receiveShadow = true;
@@ -291,26 +291,26 @@ export function createSylvariaDeer(groundHeight: (x: number, z: number) => numbe
     const kneeY = leg.front ? 0.72 : 0.76;
     const hockY = leg.front ? 0.37 : 0.43;
     const upper = new THREE.Mesh(makeOrganicTube([
-      new THREE.Vector3(leg.x, 1.25, leg.z),
+      new THREE.Vector3(leg.x, 1.38, leg.z),
       new THREE.Vector3(leg.x * 1.02, 1.03, leg.z + (leg.front ? 0.02 : -0.06)),
-      new THREE.Vector3(leg.x * 0.98, kneeY, leg.z + (leg.front ? 0.04 : -0.11)),
-    ], [0.17, 0.125, 0.078], 16, 24), coat);
+      new THREE.Vector3(leg.x * 0.98, kneeY - 0.075, leg.z + (leg.front ? 0.04 : -0.11)),
+    ], [0.18, 0.14, 0.095], 16, 24), coat);
     upper.castShadow = true;
     deer.add(upper);
     const lower = new THREE.Mesh(makeOrganicTube([
-      new THREE.Vector3(leg.x * 0.98, kneeY, leg.z + (leg.front ? 0.04 : -0.11)),
+      new THREE.Vector3(leg.x * 0.98, kneeY + 0.075, leg.z + (leg.front ? 0.04 : -0.11)),
       new THREE.Vector3(leg.x * 0.96, hockY, leg.z + (leg.front ? 0.06 : -0.18)),
-      new THREE.Vector3(leg.x * 0.94, 0.12, leg.z + (leg.front ? 0.08 : -0.20)),
-    ], [0.078, 0.047, 0.038], 14, 24), coatLight);
+      new THREE.Vector3(leg.x * 0.94, 0.16, leg.z + (leg.front ? 0.08 : -0.20)),
+    ], [0.095, 0.058, 0.045], 14, 24), coat);
     lower.castShadow = true;
     deer.add(lower);
     const fetlock = new THREE.Mesh(makeOrganicTube([
-      new THREE.Vector3(leg.x * 0.94, 0.19, leg.z + (leg.front ? 0.08 : -0.20)),
-      new THREE.Vector3(leg.x * 0.94, 0.10, leg.z + (leg.front ? 0.08 : -0.20)),
-    ], [0.047, 0.05], 12, 10), coatShadow);
+      new THREE.Vector3(leg.x * 0.94, 0.23, leg.z + (leg.front ? 0.08 : -0.20)),
+      new THREE.Vector3(leg.x * 0.94, 0.08, leg.z + (leg.front ? 0.08 : -0.20)),
+    ], [0.052, 0.052], 12, 10), coat);
     deer.add(fetlock);
     const hoofMesh = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), hoof);
-    hoofMesh.position.set(leg.x * 0.94, 0.075, leg.z + (leg.front ? 0.12 : -0.16));
+    hoofMesh.position.set(leg.x * 0.94, 0.085, leg.z + (leg.front ? 0.12 : -0.16));
     hoofMesh.scale.set(0.82, 0.68, 1.35);
     deer.add(hoofMesh);
     // Fente subtile entre les deux onglons.
