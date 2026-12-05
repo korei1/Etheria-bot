@@ -16,7 +16,7 @@ const { scene } = createWorldScene();
 scene.add(createSylvariaTerrain());
 const pondWater = scene.getObjectByName("Sylvaria_Pond_Water") as THREE.Mesh<
   THREE.BufferGeometry,
-  THREE.ShaderMaterial
+  THREE.MeshPhysicalMaterial
 > | null;
 
 const camera = new THREE.PerspectiveCamera(
@@ -41,6 +41,23 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+// Une capture cubique fournit les reflets du paysage sans le rendu planar
+// de l'ancien Water, qui produisait une séparation artificielle de la surface.
+const pondReflectionTarget = new THREE.WebGLCubeRenderTarget(512, {
+  generateMipmaps: true,
+  minFilter: THREE.LinearMipmapLinearFilter,
+  type: THREE.HalfFloatType,
+});
+const pondReflectionCamera = new THREE.CubeCamera(0.1, 220, pondReflectionTarget);
+scene.add(pondReflectionCamera);
+if (pondWater?.material instanceof THREE.MeshPhysicalMaterial) {
+  pondWater.material.envMap = pondReflectionTarget.texture;
+  pondWater.material.envMapIntensity = 0.95;
+  pondWater.material.needsUpdate = true;
+}
+const pondReflectionPosition = new THREE.Vector3();
+let pondReflectionFrame = 0;
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -79,6 +96,20 @@ function render(): void {
     if (normalMap) {
       const elapsed = performance.now() * 0.000008;
       normalMap.offset.set(elapsed, elapsed * 0.63);
+    }
+    // Rafraîchissement régulier des reflets, en masquant temporairement l'eau
+    // pour éviter qu'elle ne se reflète elle-même.
+    pondReflectionFrame += 1;
+    if (pondReflectionFrame % 3 === 0) {
+      pondWater.getWorldPosition(pondReflectionPosition);
+      pondReflectionCamera.position.copy(pondReflectionPosition);
+      pondReflectionCamera.position.y += 0.12;
+      pondWater.visible = false;
+      try {
+        pondReflectionCamera.update(renderer, scene);
+      } finally {
+        pondWater.visible = true;
+      }
     }
   }
   renderer.render(scene, camera);
