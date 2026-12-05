@@ -776,7 +776,6 @@ function createWildflowers(seed: number): THREE.Group {
   const petalGeometry = new THREE.SphereGeometry(1, 8, 6);
   const centerGeometry = new THREE.SphereGeometry(0.035, 8, 6);
   const stems = new THREE.InstancedMesh(stemGeometry, stemMaterial, 560);
-  const petals = new THREE.InstancedMesh(petalGeometry, petalMaterial, 560 * 5);
   const centers = new THREE.InstancedMesh(centerGeometry, centerMaterial, 560);
   const dummy = new THREE.Object3D();
   const palette = ["#eee8d8", "#e7d9a8", "#d9c6d5", "#e2bdb0"];
