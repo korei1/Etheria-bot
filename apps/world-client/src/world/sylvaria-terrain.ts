@@ -203,14 +203,14 @@ function createGroundTexture(): THREE.CanvasTexture {
   return createProceduralTexture(
     1024,
     [
-      [67, 82, 54],
-      [82, 101, 61],
-      [104, 116, 69],
-      [128, 128, 81],
-      [151, 139, 99],
-      [91, 108, 70],
-      [116, 128, 86],
-      [139, 145, 101],
+      [61, 85, 49],
+      [74, 101, 55],
+      [88, 117, 61],
+      [105, 127, 68],
+      [120, 136, 76],
+      [70, 96, 55],
+      [91, 117, 68],
+      [110, 130, 79],
     ],
     22,
     13,
@@ -981,7 +981,7 @@ function createGrassGeometry(): THREE.BufferGeometry {
     const sideX = -dz;
     const sideZ = dx;
     const base = positions.length / 3;
-    const widths = [0.032, 0.027, 0.017, 0.0015];
+    const widths = [0.043, 0.036, 0.023, 0.0015];
     for (let segment = 0; segment < 4; segment += 1) {
       const t = segment / 3;
       const centerX = dx * (lean * t * t + Math.sin(t * Math.PI) * 0.025);
@@ -1024,7 +1024,7 @@ function createLeafLitterGeometry(): THREE.BufferGeometry {
 function createWorldGrass(seed: number): THREE.Group {
   const group = new THREE.Group();
   group.name = "Sylvaria_Continuous_Grass_Cover";
-  const count = 45000;
+  const count = 80000;
   const material = new THREE.MeshStandardMaterial({
     color: "#87965f",
     side: THREE.DoubleSide,
@@ -1049,7 +1049,7 @@ function createWorldGrass(seed: number): THREE.Group {
     const slopeX = (sampleRelief(nx + 0.004, nz) - groundY) / 1.6;
     const slopeZ = (sampleRelief(nx, nz + 0.004) - groundY) / 1.6;
     const slope = Math.hypot(slopeX, slopeZ);
-    if (slope > 0.72 || hash(index, seed, 11) > 0.94) continue;
+    if (slope > 0.72 || hash(index, seed, 11) > 0.985) continue;
 
     const open = getOpenHabitatInfluence(x, z);
     const scale = 0.92 + hash(index, seed, 13) * (0.88 + open * 0.48);
