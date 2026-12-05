@@ -3,7 +3,7 @@ import { createHeightfieldTerrain } from "./terrain";
 import { createSylvariaPond } from "./sylvaria-pond";
 
 const WORLD_SIZE = 400;
-const TERRAIN_SEGMENTS = 480;
+const TERRAIN_SEGMENTS = 720;
 
 const POND_LAYOUT = { x: 0, z: 0, radiusX: 17, radiusZ: 13, depth: 1.55 };
 const MEADOW_LAYOUT = { x: -108, z: 58, radiusX: 52, radiusZ: 37 };
@@ -1318,7 +1318,7 @@ export function createSylvariaTerrain(): THREE.Group {
     radiusX: POND_LAYOUT.radiusX,
     radiusZ: POND_LAYOUT.radiusZ,
     depth: POND_LAYOUT.depth,
-    sampleGroundHeight: (worldX, worldZ) => sampleBaseRelief(worldX / WORLD_SIZE, worldZ / WORLD_SIZE),
+    sampleGroundHeight: (worldX, worldZ) => sampleRelief(worldX / WORLD_SIZE, worldZ / WORLD_SIZE),
     seed: 127,
   }));
 
