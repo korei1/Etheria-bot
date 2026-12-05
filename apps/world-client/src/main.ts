@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createWorldScene } from "./world/world-scene";
 import { createSylvariaTerrain, getSylvariaGroundHeight } from "./world/sylvaria-terrain";
+import { createSylvariaDeer } from "./world/sylvaria-deer";
 import { updateSylvariaWind } from "./world/sylvaria-wind";
 import { loadAriaCharacter } from "./player/aria";
 import { sylvariaProfile } from "./world/sylvaria-profile";
@@ -16,6 +17,7 @@ if (!canvas || !status) {
 
 const { scene } = createWorldScene();
 scene.add(createSylvariaTerrain());
+scene.add(createSylvariaDeer(getSylvariaGroundHeight));
 const pondWater = scene.getObjectByName("Sylvaria_Pond_Water") as THREE.Mesh<
   THREE.BufferGeometry,
   THREE.MeshPhysicalMaterial
