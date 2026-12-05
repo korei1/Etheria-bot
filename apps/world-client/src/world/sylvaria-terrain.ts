@@ -69,6 +69,9 @@ function sampleBaseRelief(x: number, z: number): number {
   const wx = x + warpX;
   const wz = z + warpZ;
 
+  // Une forme régionale lente donne de vraies masses de terrain,
+  // tandis que les fréquences suivantes sculptent les collines et leurs épaules.
+  const regional = fbm(wx * 0.78 - 4, wz * 0.78 + 7, 37);
   const broad = fbm(wx * 1.55, wz * 1.55, 41);
   const hillMass = fbm(wx * 3.15, wz * 3.15, 61);
   const shoulder = fbm(wx * 5.6, wz * 5.6, 73);
@@ -82,12 +85,13 @@ function sampleBaseRelief(x: number, z: number): number {
   const basins = Math.pow(Math.max(0, 1 - Math.abs(basinNoise)), 2);
 
   return (
-    broad * 11.5 +
-    hillMass * 5.2 +
-    shoulder * 1.8 +
-    (ridges - 0.5) * 4.8 -
-    basins * 1.7 +
-    fine * 0.48
+    regional * 7.5 +
+    broad * 14.5 +
+    hillMass * 7.8 +
+    shoulder * 2.6 +
+    (ridges - 0.5) * 6.8 -
+    basins * 2.2 +
+    fine * 0.6
   );
 }
 
