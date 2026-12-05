@@ -40,8 +40,19 @@ export function enableSylvariaGustWind(
       vec3 windWorldOffset = vec3(0.83, 0.0, 0.56) * bend;
       windWorldOffset += vec3(-0.56, 0.0, 0.83) * bend * flutter * 0.09;
 
-      // La direction reste identique dans le monde, même sur les objets tournés ou instanciés.
-      transformed += inverse(mat3(windModelMatrix)) * windWorldOffset;`;
+      // Retrouve l'orientation et l'échelle de l'instance sans inverser une matrice complète.
+      mat3 windBasis = mat3(windModelMatrix);
+      vec3 windScale = vec3(
+        length(windBasis[0]),
+        length(windBasis[1]),
+        length(windBasis[2])
+      );
+      mat3 windRotation = mat3(
+        windBasis[0] / max(windScale.x, 0.0001),
+        windBasis[1] / max(windScale.y, 0.0001),
+        windBasis[2] / max(windScale.z, 0.0001)
+      );
+      transformed += (transpose(windRotation) * windWorldOffset) / max(windScale, vec3(0.0001));`;
 
     shader.vertexShader = shader.vertexShader.replace(
       "#include <begin_vertex>",
