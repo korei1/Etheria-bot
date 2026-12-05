@@ -21,7 +21,7 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   2_000,
 );
-camera.position.set(48, 34, 58);
+camera.position.set(105, 72, 128);
 camera.lookAt(0, 1, 0);
 
 const renderer = new THREE.WebGLRenderer({
@@ -41,8 +41,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.minDistance = 12;
-controls.maxDistance = 150;
+controls.minDistance = 24;
+controls.maxDistance = 260;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.target.set(0, 1, 0);
 controls.update();
