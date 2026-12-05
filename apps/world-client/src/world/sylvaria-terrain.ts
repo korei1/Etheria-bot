@@ -1316,6 +1316,8 @@ function createForestFloor(seed: number): THREE.Group {
   // Low moss cushions fill the spaces between larger forest-floor plants.
   addNaturalInstances(floor, createMossCushionGeometry(), mossMaterial, 460, seed + 67, 0.24, 0.82, 0.035);
   addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 520, seed + 1, 0.22, 1.45, 0.2, true);
+  // Tiny pebbles scatter naturally around roots, moss and clearings.
+  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 1150, seed + 73, 0.055, 0.22, 0.035);
   addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 110, seed + 17, 1.05, 2.65, 0.38, true);
   const shrubCounts = [170, 150, 155, 145];
   for (let variant = 0; variant < shrubCounts.length; variant += 1) {
@@ -1331,8 +1333,21 @@ function createForestFloor(seed: number): THREE.Group {
       true,
     );
   }
+  // Extra low undergrowth: small shrubs stay below the player's waist.
+  for (let variant = 0; variant < 4; variant += 1) {
+    addNaturalInstances(
+      floor,
+      createShrubGeometry(variant),
+      shrubMaterial,
+      210,
+      seed + 101 + variant * 13,
+      0.16,
+      0.42,
+      0.12,
+    );
+  }
   addNaturalInstances(floor, createFernGeometry(), fernMaterial, 760, seed + 3, 0.62, 1.12, 0.02);
-  addNaturalInstances(floor, createGrassGeometry(), grassMaterial, 3200, seed + 21, 0.38, 0.82, 0.01);
+  addNaturalInstances(floor, createGrassGeometry(), grassMaterial, 5600, seed + 21, 0.30, 0.72, 0.01);
 
   const leafGeometry = createLeafLitterGeometry();
   for (let materialIndex = 0; materialIndex < leafMaterials.length; materialIndex += 1) {
@@ -1591,11 +1606,11 @@ export function createSylvariaTerrain(): THREE.Group {
   group.add(createForestFloor(619));
   group.add(createOpenHabitat(
     MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ,
-    821, 2600, 260, "#829b58", 0.42, 0.78,
+    821, 3900, 260, "#829b58", 0.42, 0.78,
   ));
   group.add(createOpenHabitat(
     CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ,
-    947, 1350, 150, "#9aa66b", 0.34, 0.68,
+    947, 2100, 150, "#9aa66b", 0.34, 0.68,
   ));
   group.add(createSylvariaPond({
     x: POND_LAYOUT.x,
