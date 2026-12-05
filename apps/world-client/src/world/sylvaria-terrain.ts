@@ -3,7 +3,7 @@ import { createHeightfieldTerrain } from "./terrain";
 import { createSylvariaPond } from "./sylvaria-pond";
 import { enableSylvariaGustWind, registerSylvariaTreeWind } from "./sylvaria-wind";
 
-const WORLD_SIZE = 600;
+const WORLD_SIZE = 720;
 const VALLEY_FLOOR_SIZE = 400;
 const TERRAIN_SEGMENTS = 720;
 
@@ -125,17 +125,26 @@ function sampleRelief(x: number, z: number): number {
   // Keep the already-built 400 x 400 valley floor at its original world scale.
   let height = sampleBaseRelief(worldX / VALLEY_FLOOR_SIZE, worldZ / VALLEY_FLOOR_SIZE);
 
-  // A broken mountain belt encloses the enlarged valley on all four sides.
-  // Its two deliberate openings are distinct: a cut on the east, and a natural
-  // lower pass on the south. The east cut will be visibly blocked by rockfall.
+  // The first relief remains a ring of modest foothills around the valley.
   const edgeDistance = Math.max(Math.abs(worldX), Math.abs(worldZ));
-  const mountainRise = THREE.MathUtils.smoothstep(edgeDistance, 188, 258);
-  const mountainNoise = fbm(worldX * 0.013 + 21, worldZ * 0.013 - 8, 521);
-  const mountainRidges = 1 - Math.abs(fbm(worldX * 0.021 - 17, worldZ * 0.021 + 13, 523));
-  const mountainMass = mountainRise * (23 + mountainNoise * 8 + mountainRidges * 10);
-  const easternCut = ellipseInfluence(worldX, worldZ, 258, -4, 48, 34);
-  const southernPass = ellipseInfluence(worldX, worldZ, 0, 258, 58, 48);
-  const mountainRemaining = THREE.MathUtils.clamp(1 - easternCut * 0.98 - southernPass * 0.99, 0, 1);
+  const foothillRise = THREE.MathUtils.smoothstep(edgeDistance, 178, 252);
+  const foothillNoise = fbm(worldX * 0.013 + 21, worldZ * 0.013 - 8, 521);
+  const foothillRidges = 1 - Math.abs(fbm(worldX * 0.021 - 17, worldZ * 0.021 + 13, 523));
+  height += foothillRise * (19 + foothillNoise * 7 + foothillRidges * 9);
+
+  // A second, much higher and rockier mountain chain rises behind the foothills.
+  // The ridge is deliberately irregular, with sharp crests and steep shoulders.
+  const outerRise = THREE.MathUtils.smoothstep(edgeDistance, 226, 326);
+  const mountainNoise = fbm(worldX * 0.009 + 41, worldZ * 0.009 - 29, 541);
+  const sharpRidges = 1 - Math.abs(fbm(worldX * 0.018 - 37, worldZ * 0.018 + 19, 547));
+  const peakNoise = Math.max(0, fbm(worldX * 0.027 + 13, worldZ * 0.027 - 7, 557));
+  const mountainMass = outerRise * (62 + mountainNoise * 18 + sharpRidges * 34 + peakNoise * 22);
+
+  // The eastern excavation is now cut into the outer mountain chain, not the foothills.
+  // The southern natural entrance remains a separate, open low pass.
+  const easternCut = ellipseInfluence(worldX, worldZ, 332, -2, 55, 34);
+  const southernPass = ellipseInfluence(worldX, worldZ, 0, 334, 68, 52);
+  const mountainRemaining = THREE.MathUtils.clamp(1 - easternCut * 0.99 - southernPass * 0.99, 0, 1);
   height += mountainMass * mountainRemaining;
 
   // The meadow and clearing follow the terrain, with only a slight softening of relief.
@@ -1356,7 +1365,8 @@ function createWorldGrass(seed: number): THREE.Group {
     const slopeX = (sampleRelief(nx + 0.004, nz) - groundY) / 1.6;
     const slopeZ = (sampleRelief(nx, nz + 0.004) - groundY) / 1.6;
     const slope = Math.hypot(slopeX, slopeZ);
-    if (slope > 0.94 || hash(index, seed, 11) > 0.997) continue;
+    const mountainEdge = Math.max(Math.abs(x), Math.abs(z));
+    if (slope > 0.94 || (mountainEdge > 248 && slope > 0.16) || hash(index, seed, 11) > 0.997) continue;
 
     const variant = Math.min(variantCount - 1, Math.floor(hash(index, seed, 79) * variantCount));
     const instanceIndex = variantCounts[variant];
@@ -1789,13 +1799,13 @@ function createEasternRockfall(): THREE.Group {
   // Several interlocking fallen blocks close the excavated eastern passage.
   // Their positions deliberately span the full width of the cut.
   const blocks = [
-    { x: 247, z: -19, sx: 8.5, sy: 5.2, sz: 8.0, ry: 0.35 },
-    { x: 253, z: -8, sx: 7.2, sy: 6.4, sz: 8.8, ry: 1.1 },
-    { x: 242, z: 2, sx: 9.0, sy: 5.8, sz: 7.4, ry: 2.0 },
-    { x: 252, z: 13, sx: 8.2, sy: 5.5, sz: 8.6, ry: 0.7 },
-    { x: 239, z: 20, sx: 6.8, sy: 4.7, sz: 7.2, ry: 1.8 },
-    { x: 258, z: 1, sx: 5.5, sy: 4.2, sz: 6.2, ry: 2.5 },
-    { x: 246, z: -1, sx: 5.8, sy: 3.8, sz: 5.6, ry: 0.2 },
+    { x: 323, z: -22, sx: 11.5, sy: 7.2, sz: 10.0, ry: 0.35 },
+    { x: 331, z: -10, sx: 10.2, sy: 8.4, sz: 11.8, ry: 1.1 },
+    { x: 318, z: 3, sx: 12.0, sy: 7.8, sz: 9.4, ry: 2.0 },
+    { x: 332, z: 17, sx: 11.2, sy: 7.5, sz: 11.6, ry: 0.7 },
+    { x: 315, z: 25, sx: 9.8, sy: 6.7, sz: 9.2, ry: 1.8 },
+    { x: 340, z: 2, sx: 7.5, sy: 5.8, sz: 8.2, ry: 2.5 },
+    { x: 326, z: 0, sx: 8.8, sy: 5.8, sz: 7.6, ry: 0.2 },
   ];
   for (const block of blocks) {
     const rock = new THREE.Mesh(geometry, material);
@@ -1881,6 +1891,11 @@ export function createSylvariaTerrain(): THREE.Group {
     color.lerp(exposedStone, THREE.MathUtils.smoothstep(steepness, 0.22, 0.62) * 0.78);
     const worldX = terrainPositions.getX(index);
     const worldZ = terrainPositions.getZ(index);
+    const mountainEdge = Math.max(Math.abs(worldX), Math.abs(worldZ));
+    const rockyMassif = THREE.MathUtils.smoothstep(mountainEdge, 238, 276);
+    const stoneVariation = valueNoise(worldX * 0.032, worldZ * 0.032, 569) * 0.08;
+    const mountainStone = new THREE.Color("#777a78").offsetHSL(0, -0.035, stoneVariation);
+    color.lerp(mountainStone, rockyMassif * 0.94);
     const meadowMask = ellipseInfluence(worldX, worldZ, MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ);
     const clearingMask = ellipseInfluence(worldX, worldZ, CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ);
     color.lerp(meadowGrass, meadowMask * 0.78);
