@@ -332,17 +332,17 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
       textureHeight: 512,
       waterNormals: createWaterNormalTexture(),
       sunDirection: new THREE.Vector3(-92, 138, 76).normalize(),
-      sunColor: 0xfff2d8,
-      waterColor: 0x527f7d,
-      distortionScale: 1.65,
+      sunColor: 0x8fa89b,
+      waterColor: 0x496f6c,
+      distortionScale: 0.85,
       fog: true,
     },
   );
   water.name = "Sylvaria_Pond_Water";
   water.material.side = THREE.DoubleSide;
   water.position.y = -depth * 0.34;
-  water.material.uniforms["alpha"].value = 0.91;
-  water.material.uniforms["size"].value = 1.15;
+  water.material.uniforms["alpha"].value = 0.98;
+  water.material.uniforms["size"].value = 1.35;
   water.receiveShadow = true;
   water.castShadow = false;
 
