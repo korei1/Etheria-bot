@@ -319,9 +319,14 @@ function createTree(
 ): THREE.Group {
   const tree = new THREE.Group();
   const archetype = Math.abs(Math.floor(seed)) % 4;
-  const trunkHeight = height * (conifer ? 0.76 : 0.58 + (archetype === 1 ? 0.09 : 0));
-  const baseRadius = height * (archetype === 1 ? 0.043 : 0.052);
-  const topRadius = height * (conifer ? 0.012 : 0.019);
+  // Broadleaf silhouettes: oak (0), birch (1), willow (2), giant old tree (3).
+  const trunkHeight = height * (conifer ? 0.76 : archetype === 1 ? 0.72 : archetype === 2 ? 0.54 : archetype === 3 ? 0.66 : 0.58);
+  const baseRadius = height * (archetype === 3 ? 0.085 : archetype === 1 ? 0.032 : archetype === 2 ? 0.047 : 0.058);
+  const topRadius = height * (conifer ? 0.012 : archetype === 3 ? 0.028 : archetype === 1 ? 0.014 : 0.019);
+  const treeTrunkMaterial = trunkMaterial.clone();
+  if (!conifer && archetype === 1) treeTrunkMaterial.color.set("#d8d2bd");
+  if (!conifer && archetype === 2) treeTrunkMaterial.color.set("#74604a");
+  if (!conifer && archetype === 3) treeTrunkMaterial.color.set("#786044");
   const trunkGeometry = new THREE.CylinderGeometry(topRadius, baseRadius, trunkHeight, 20, 12);
   const trunkPosition = trunkGeometry.getAttribute("position");
 
@@ -360,11 +365,12 @@ function createTree(
   for (let i = 0; i < branchCount; i += 1) {
     const angle = (i / branchCount) * Math.PI * 2 + hash(i, seed, 59) * 0.72;
     const startY = trunkHeight * (0.46 + hash(i, seed, 61) * (archetype === 1 ? 0.43 : 0.38));
-    const length = height * (archetype === 1 ? 0.14 : 0.18 + hash(i, seed, 67) * 0.12);
+    const length = height * (archetype === 1 ? 0.13 : archetype === 2 ? 0.25 : archetype === 3 ? 0.23 : 0.18 + hash(i, seed, 67) * 0.12);
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     const start = new THREE.Vector3(dx * topRadius * 0.35, startY, dz * topRadius * 0.35);
-    const end = new THREE.Vector3(dx * length, startY + length * (0.28 + hash(i, seed, 71) * 0.28), dz * length);
+    const branchRise = archetype === 2 ? -0.18 : archetype === 1 ? 0.42 : archetype === 3 ? 0.24 : 0.32;
+    const end = new THREE.Vector3(dx * length, startY + length * (branchRise + hash(i, seed, 71) * (archetype === 2 ? 0.12 : 0.2)), dz * length);
     const middle = start.clone().lerp(end, 0.53);
     middle.y += length * 0.1;
     const branchCurve = new THREE.CatmullRomCurve3([start, middle, end]);
@@ -389,7 +395,7 @@ function createTree(
     }
   }
 
-  const wood = new THREE.Mesh(mergeTreeGeometries(woodyParts), trunkMaterial);
+  const wood = new THREE.Mesh(mergeTreeGeometries(woodyParts), treeTrunkMaterial);
   wood.castShadow = true;
   wood.receiveShadow = true;
   tree.add(wood);
@@ -423,27 +429,43 @@ function createTree(
       );
     }
   } else if (archetype === 1) {
-    // A taller, narrower crown, like a mature straight-growing broadleaf.
-    addCrown(0, trunkHeight + height * 0.19, 0, height * 0.36, height * 0.42, height * 0.37, seed);
-    addCrown(height * 0.08, trunkHeight + height * 0.39, -height * 0.035, height * 0.25, height * 0.27, height * 0.26, seed + 2);
+    // Birch: a tall, slim crown and a light, straight trunk.
+    addCrown(0, trunkHeight + height * 0.2, 0, height * 0.29, height * 0.43, height * 0.29, seed);
+    addCrown(height * 0.045, trunkHeight + height * 0.4, -height * 0.025, height * 0.22, height * 0.27, height * 0.22, seed + 2);
+  } else if (archetype === 2) {
+    // Willow: low, wide foliage and long descending branch tips.
+    for (let lobe = 0; lobe < 5; lobe += 1) {
+      const angle = (lobe / 5) * Math.PI * 2 + hash(lobe, seed, 131) * 0.35;
+      const radius = height * (0.31 + hash(lobe, seed, 137) * 0.08);
+      addCrown(
+        Math.cos(angle) * radius,
+        trunkHeight + height * (0.04 + hash(lobe, seed, 139) * 0.07),
+        Math.sin(angle) * radius,
+        height * 0.31,
+        height * 0.37,
+        height * 0.31,
+        angle,
+      );
+    }
+    addCrown(0, trunkHeight + height * 0.16, 0, height * 0.29, height * 0.34, height * 0.29, seed * 0.13);
   } else {
-    // Several overlapping crown lobes create an irregular, connected canopy.
-    const spread = archetype === 2 ? 0.51 : 0.46;
-    const lobeCount = archetype === 2 ? 4 : 3;
+    // Oak and giant old trees have broad, layered crowns; giants carry a heavier trunk.
+    const spread = archetype === 3 ? 0.62 : 0.55;
+    const lobeCount = archetype === 3 ? 6 : 5;
     for (let lobe = 0; lobe < lobeCount; lobe += 1) {
       const angle = (lobe / lobeCount) * Math.PI * 2 + hash(lobe, seed, 101) * 0.5;
       const radius = height * spread * (0.27 + hash(lobe, seed, 103) * 0.13);
       addCrown(
         Math.cos(angle) * radius,
-        trunkHeight + height * (0.17 + hash(lobe, seed, 107) * 0.12),
+        trunkHeight + height * (archetype === 3 ? 0.2 + hash(lobe, seed, 107) * 0.13 : 0.14 + hash(lobe, seed, 107) * 0.12),
         Math.sin(angle) * radius,
-        height * (0.32 + hash(lobe, seed, 109) * 0.055),
-        height * (0.29 + hash(lobe, seed, 113) * 0.05),
-        height * (0.32 + hash(lobe, seed, 127) * 0.055),
+        height * (archetype === 3 ? 0.36 : 0.33 + hash(lobe, seed, 109) * 0.055),
+        height * (archetype === 3 ? 0.34 : 0.3 + hash(lobe, seed, 113) * 0.05),
+        height * (archetype === 3 ? 0.36 : 0.33 + hash(lobe, seed, 127) * 0.055),
         angle,
       );
     }
-    addCrown(0, trunkHeight + height * 0.32, 0, height * 0.23, height * 0.24, height * 0.23, seed * 0.13);
+    addCrown(0, trunkHeight + height * (archetype === 3 ? 0.36 : 0.3), 0, height * (archetype === 3 ? 0.29 : 0.25), height * 0.26, height * (archetype === 3 ? 0.29 : 0.25), seed * 0.13);
   }
 
   return tree;
@@ -497,8 +519,10 @@ function createForest(seed: number): THREE.Group {
       const conifer = hash(treeIndex, seed, 19) > 0.58;
       const height = 13 + hash(treeIndex, seed, 23) * 10;
       const materialIndex = Math.floor(hash(treeIndex, seed, 31) * leafMaterials.length);
+      const treeSeed = treeIndex + seed;
+      const treeArchetype = Math.abs(Math.floor(treeSeed)) % 4;
       const tree = createTree(
-        treeIndex + seed,
+        treeSeed,
         height,
         conifer,
         leafMaterials[materialIndex],
@@ -506,7 +530,8 @@ function createForest(seed: number): THREE.Group {
       );
       tree.position.set(worldX, groundY - 0.15, worldZ);
       tree.rotation.y = hash(treeIndex, seed, 43) * Math.PI * 2;
-      const scale = 0.82 + hash(treeIndex, seed, 47) * 0.46;
+      const scale = (0.82 + hash(treeIndex, seed, 47) * 0.46) *
+        (!conifer && treeArchetype === 3 ? 1.32 : 1);
       tree.scale.setScalar(scale);
       forest.add(tree);
       treeIndex += 1;
