@@ -772,9 +772,9 @@ function createBerryPlants(seed: number): THREE.Group {
   berries.count = berryCount;
   bushes.instanceMatrix.needsUpdate = true;
   berries.instanceMatrix.needsUpdate = true;
-  bushes.castShadow = false;
+  bushes.castShadow = true;
   bushes.receiveShadow = true;
-  berries.castShadow = false;
+  berries.castShadow = true;
   group.add(bushes, berries);
   return group;
 }
