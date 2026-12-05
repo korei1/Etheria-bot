@@ -15,23 +15,29 @@ export function createWorldScene(): WorldScene {
   scene.background = mistColor;
   scene.fog = new THREE.FogExp2(mistColor, 0.006);
 
-  const ambientLight = new THREE.HemisphereLight("#e3eadf", "#46564a", 1.55);
+  // Une lumière hémisphérique adoucit les zones à l'ombre, mais ne crée
+  // aucune ombre concurrente. La lumière directionnelle ci-dessous est
+  // l'unique source qui définit la direction de toutes les ombres portées.
+  const ambientLight = new THREE.HemisphereLight("#dce8df", "#39483d", 0.82);
   scene.add(ambientLight);
 
-  const sunLight = new THREE.DirectionalLight("#fff1d9", 2.0);
-  sunLight.position.set(12, 18, 8);
+  const sunLight = new THREE.DirectionalLight("#fff0d6", 2.35);
+  sunLight.position.set(-92, 138, 76);
+  sunLight.target.position.set(0, 0, 0);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(3072, 3072);
-  sunLight.shadow.camera.left = -168;
-  sunLight.shadow.camera.right = 168;
-  sunLight.shadow.camera.top = 168;
-  sunLight.shadow.camera.bottom = -168;
-  sunLight.shadow.camera.near = 0.5;
-  sunLight.shadow.camera.far = 420;
-  sunLight.shadow.bias = -0.00012;
-  sunLight.shadow.normalBias = 0.035;
-  sunLight.shadow.radius = 3;
-  scene.add(sunLight);
+  sunLight.shadow.mapSize.set(4096, 4096);
+  sunLight.shadow.camera.left = -184;
+  sunLight.shadow.camera.right = 184;
+  sunLight.shadow.camera.top = 184;
+  sunLight.shadow.camera.bottom = -184;
+  sunLight.shadow.camera.near = 1;
+  sunLight.shadow.camera.far = 390;
+  sunLight.shadow.bias = -0.00008;
+  sunLight.shadow.normalBias = 0.025;
+  sunLight.shadow.radius = 4;
+  sunLight.shadow.camera.updateProjectionMatrix();
+  sunLight.shadow.autoUpdate = true;
+  scene.add(sunLight, sunLight.target);
 
   return { scene, ambientLight, sunLight };
 }
