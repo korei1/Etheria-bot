@@ -2,10 +2,6 @@ import * as THREE from "three";
 
 const sylvariaWindClock = { value: 0 };
 
-/**
- * Une rafale se déplace dans le paysage, monte progressivement, puis retombe.
- * Le même champ anime les arbres, les buissons et les plantes basses.
- */
 export function updateSylvariaWind(timeSeconds: number): void {
   sylvariaWindClock.value = timeSeconds;
 }
@@ -28,25 +24,24 @@ export function enableSylvariaGustWind(
       #endif
       vec3 windWorldPosition = (windModelMatrix * vec4(position, 1.0)).xyz;
 
-      // La phase se déplace dans une direction commune à tout le paysage.
-      float gustPhase = dot(windWorldPosition.xz, vec2(0.0105, 0.0065)) - uSylvariaWindTime * 0.42;
-      float gustWave = max(0.0, sin(gustPhase));
-      // Puissance élevée : départ et retour au calme progressifs, sans à-coups.
-      float gustEnvelope = pow(gustWave, 2.8);
-      float slowVariation = 0.84 + 0.16 * sin(uSylvariaWindTime * 0.22 + gustPhase * 0.21);
-      float heightMask = pow(clamp(position.y * 0.68 + 0.38, 0.0, 1.0), 1.25);
-      float flutter = sin(uSylvariaWindTime * 1.25 + windWorldPosition.x * 0.075 + windWorldPosition.z * 0.061);
-      float bend = ${strength.toFixed(4)} * heightMask * gustEnvelope * slowVariation;
-      vec3 windWorldOffset = vec3(0.83, 0.0, 0.56) * bend;
-      windWorldOffset += vec3(-0.56, 0.0, 0.83) * bend * flutter * 0.09;
+      // Rafales larges qui traversent la zone, avec une montée et une retombée douces.
+      float windPhase = uSylvariaWindTime * 0.72
+        - dot(windWorldPosition.xz, vec2(0.017, 0.011))
+        + sin(dot(windWorldPosition.xz, vec2(0.006, -0.009))) * 0.42;
+      float gustPulse = smoothstep(-0.52, 0.82, sin(windPhase));
+      float gustShape = gustPulse * gustPulse * (3.0 - 2.0 * gustPulse);
+      float quietSway = 0.10 + 0.90 * gustShape;
 
-      // Retrouve l'orientation et l'échelle de l'instance sans inverser une matrice complète.
+      // Le mouvement augmente vers les extrémités, avec un léger retard le long des tiges.
+      float heightMask = pow(clamp(position.y * 0.72 + 0.40, 0.0, 1.0), 1.15);
+      float localWave = sin(windPhase - position.y * 1.7 + windWorldPosition.x * 0.025);
+      float bend = ${strength.toFixed(4)} * heightMask * quietSway;
+      vec2 windDirection = normalize(vec2(0.83, 0.56) + vec2(localWave * 0.10, -localWave * 0.08));
+      vec3 windWorldOffset = vec3(windDirection.x, 0.0, windDirection.y) * bend;
+
+      // Convertit le déplacement du monde vers l'espace local, y compris pour les instances.
       mat3 windBasis = mat3(windModelMatrix);
-      vec3 windScale = vec3(
-        length(windBasis[0]),
-        length(windBasis[1]),
-        length(windBasis[2])
-      );
+      vec3 windScale = vec3(length(windBasis[0]), length(windBasis[1]), length(windBasis[2]));
       mat3 windRotation = mat3(
         windBasis[0] / max(windScale.x, 0.0001),
         windBasis[1] / max(windScale.y, 0.0001),
@@ -54,12 +49,9 @@ export function enableSylvariaGustWind(
       );
       transformed += (transpose(windRotation) * windWorldOffset) / max(windScale, vec3(0.0001));`;
 
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <begin_vertex>",
-      windCode,
-    );
+    shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", windCode);
     material.userData.sylvariaWindShader = shader;
   };
 
-  material.customProgramCacheKey = () => `sylvaria-gust-wind-v2-${strength.toFixed(4)}`;
+  material.customProgramCacheKey = () => `sylvaria-gust-wind-v3-${strength.toFixed(4)}`;
 }
