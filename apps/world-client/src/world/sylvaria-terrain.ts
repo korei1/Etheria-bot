@@ -142,9 +142,9 @@ function sampleRelief(x: number, z: number): number {
   // Le rivage est irrégulier : petites avancées et anses, sans contour
   // elliptique parfait ni bourrelet artificiel sur le pourtour.
   const shorelineNoise =
-    Math.sin(pondAngle * 2.7 + 1.4) * 0.052 +
-    Math.sin(pondAngle * 5.3 - 0.8) * 0.027 +
-    Math.cos(pondAngle * 9.1 + 2.2) * 0.014;
+    Math.sin(pondAngle * 3 + 127 * 0.73) * 0.052 +
+    Math.sin(pondAngle * 7 - 127 * 0.41) * 0.027 +
+    Math.cos(pondAngle * 11 + 127 * 0.19) * 0.014;
   const localDistance = pondDistance + shorelineNoise;
   // Une pente large et continue forme des hauts-fonds avant le fond plus profond.
   const basinProgress = THREE.MathUtils.clamp((localDistance - 0.19) / 0.86, 0, 1);
