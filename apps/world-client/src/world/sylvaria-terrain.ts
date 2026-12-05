@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createHeightfieldTerrain } from "./terrain";
 
 const WORLD_SIZE = 320;
-const TERRAIN_SEGMENTS = 560;
+const TERRAIN_SEGMENTS = 360;
 
 function hash(x: number, z: number, seed: number): number {
   const value = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
@@ -174,7 +174,7 @@ function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeome
 
   const positions: number[] = [];
   const indices: number[] = [];
-  const leafCount = 156;
+  const leafCount = 72;
   const longitudinalSteps = 6;
   const widthSteps = 2;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
@@ -194,8 +194,8 @@ function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeome
     const direction = tangent.clone().multiplyScalar(Math.cos(twist))
       .addScaledVector(side, Math.sin(twist)).normalize();
     const widthAxis = new THREE.Vector3().crossVectors(normal, direction).normalize();
-    const length = 0.22 + hash(leaf, seed, 157) * 0.15;
-    const width = 0.052 + hash(leaf, seed, 163) * 0.027;
+    const length = 0.3 + hash(leaf, seed, 157) * 0.18;
+    const width = 0.062 + hash(leaf, seed, 163) * 0.034;
     const base = positions.length / 3;
 
     for (let step = 0; step <= longitudinalSteps; step += 1) {
@@ -267,6 +267,42 @@ function createTaperedTube(
   return geometry;
 }
 
+function mergeTreeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  let vertexOffset = 0;
+
+  for (const part of parts) {
+    const position = part.getAttribute("position");
+    const normal = part.getAttribute("normal");
+    for (let index = 0; index < position.count; index += 1) {
+      positions.push(position.getX(index), position.getY(index), position.getZ(index));
+      if (normal) normals.push(normal.getX(index), normal.getY(index), normal.getZ(index));
+      else normals.push(0, 1, 0);
+    }
+    const sourceIndex = part.getIndex();
+    if (sourceIndex) {
+      for (let index = 0; index < sourceIndex.count; index += 1) {
+        indices.push(sourceIndex.getX(index) + vertexOffset);
+      }
+    } else {
+      for (let index = 0; index < position.count; index += 1) {
+        indices.push(vertexOffset + index);
+      }
+    }
+    vertexOffset += position.count;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  merged.setIndex(indices);
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 function createTree(
   seed: number,
   height: number,
@@ -292,11 +328,8 @@ function createTree(
     trunkPosition.setXYZ(index, x + bend + sweep, y, z + Math.cos(seed * 0.11) * bend * 0.42);
   }
   trunkGeometry.computeVertexNormals();
-  const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
-  trunk.position.y = trunkHeight * 0.5;
-  trunk.castShadow = true;
-  trunk.receiveShadow = true;
-  tree.add(trunk);
+  trunkGeometry.applyMatrix4(new THREE.Matrix4().makeTranslation(0, trunkHeight * 0.5, 0));
+  const woodyParts: THREE.BufferGeometry[] = [trunkGeometry];
 
   // The main roots begin inside the root flare, then widen and settle into the soil.
   if (!conifer) {
@@ -312,13 +345,7 @@ function createTree(
         new THREE.Vector3(dx * length * 0.58, height * 0.026, dz * length * 0.58),
         new THREE.Vector3(dx * length, height * 0.008, dz * length),
       ]);
-      const root = new THREE.Mesh(
-        createTaperedTube(curve, 14, 8, height * 0.027, height * 0.0022),
-        trunkMaterial,
-      );
-      root.castShadow = true;
-      root.receiveShadow = true;
-      tree.add(root);
+      woodyParts.push(createTaperedTube(curve, 14, 8, height * 0.027, height * 0.0022));
     }
   }
 
@@ -334,13 +361,7 @@ function createTree(
     const middle = start.clone().lerp(end, 0.53);
     middle.y += length * 0.1;
     const branchCurve = new THREE.CatmullRomCurve3([start, middle, end]);
-    const branch = new THREE.Mesh(
-      createTaperedTube(branchCurve, 12, 7, height * 0.019, height * 0.0028),
-      trunkMaterial,
-    );
-    branch.castShadow = true;
-    branch.receiveShadow = true;
-    tree.add(branch);
+    woodyParts.push(createTaperedTube(branchCurve, 12, 7, height * 0.019, height * 0.0028));
 
     // Fine twigs grow out of the parent branch instead of floating beside it.
     for (let fork = 0; fork < 2; fork += 1) {
@@ -357,14 +378,14 @@ function createTree(
         forkStart.clone().lerp(forkEnd, 0.55).add(new THREE.Vector3(0, length * 0.035, 0)),
         forkEnd,
       ]);
-      const twig = new THREE.Mesh(
-        createTaperedTube(forkCurve, 8, 6, height * 0.007, height * 0.0012),
-        trunkMaterial,
-      );
-      twig.castShadow = true;
-      tree.add(twig);
+      woodyParts.push(createTaperedTube(forkCurve, 8, 6, height * 0.007, height * 0.0012));
     }
   }
+
+  const wood = new THREE.Mesh(mergeTreeGeometries(woodyParts), trunkMaterial);
+  wood.castShadow = true;
+  wood.receiveShadow = true;
+  tree.add(wood);
 
   const canopyGeometry = createCanopyGeometry(seed, conifer);
   const addCrown = (x: number, y: number, z: number, sx: number, sy: number, sz: number, rotation: number) => {
@@ -400,8 +421,8 @@ function createTree(
     addCrown(height * 0.08, trunkHeight + height * 0.39, -height * 0.035, height * 0.25, height * 0.27, height * 0.26, seed + 2);
   } else {
     // Several overlapping crown lobes create an irregular, connected canopy.
-    const spread = archetype === 2 ? 0.55 : 0.48;
-    const lobeCount = archetype === 2 ? 5 : 4;
+    const spread = archetype === 2 ? 0.64 : 0.58;
+    const lobeCount = archetype === 2 ? 4 : 3;
     for (let lobe = 0; lobe < lobeCount; lobe += 1) {
       const angle = (lobe / lobeCount) * Math.PI * 2 + hash(lobe, seed, 101) * 0.5;
       const radius = height * spread * (0.27 + hash(lobe, seed, 103) * 0.13);
@@ -409,13 +430,13 @@ function createTree(
         Math.cos(angle) * radius,
         trunkHeight + height * (0.17 + hash(lobe, seed, 107) * 0.12),
         Math.sin(angle) * radius,
-        height * (0.31 + hash(lobe, seed, 109) * 0.09),
-        height * (0.28 + hash(lobe, seed, 113) * 0.08),
-        height * (0.31 + hash(lobe, seed, 127) * 0.09),
+        height * (0.27 + hash(lobe, seed, 109) * 0.07),
+        height * (0.24 + hash(lobe, seed, 113) * 0.06),
+        height * (0.27 + hash(lobe, seed, 127) * 0.07),
         angle,
       );
     }
-    addCrown(0, trunkHeight + height * 0.32, 0, height * 0.31, height * 0.3, height * 0.32, seed * 0.13);
+    addCrown(0, trunkHeight + height * 0.34, 0, height * 0.2, height * 0.22, height * 0.2, seed * 0.13);
   }
 
   return tree;
@@ -445,7 +466,7 @@ function createForest(seed: number): THREE.Group {
     roughness: 1,
   });
 
-  const spacing = 8.5;
+  const spacing = 10.5;
   let treeIndex = 0;
 
   for (let z = -WORLD_SIZE / 2 + 5; z < WORLD_SIZE / 2 - 5; z += spacing) {
@@ -461,7 +482,7 @@ function createForest(seed: number): THREE.Group {
       const slopeZ = sampleRelief(normalizedX, normalizedZ + 0.006) - groundY;
       const slope = Math.hypot(slopeX, slopeZ);
 
-      if (hash(treeIndex, seed, 13) > 0.70 || slope > 0.42) {
+      if (hash(treeIndex, seed, 13) > 0.74 || slope > 0.42) {
         treeIndex += 1;
         continue;
       }
