@@ -1022,21 +1022,22 @@ function createGrassGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
 
-  // Curved, tapered ribbons with several bends read as blades rather than flat triangles.
-  for (let blade = 0; blade < 9; blade += 1) {
-    const angle = (blade / 9) * Math.PI * 2 + (blade % 3) * 0.17;
-    const height = 0.34 + (blade % 5) * 0.105;
-    const lean = 0.09 + (blade % 4) * 0.045;
+  // Irregular overlapping blades make each tuft wider, without a tiled or grid-like silhouette.
+  const bladeCount = 11;
+  for (let blade = 0; blade < bladeCount; blade += 1) {
+    const angle = (blade / bladeCount) * Math.PI * 2 + (blade % 4) * 0.23;
+    const height = 0.38 + (blade % 5) * 0.11;
+    const lean = 0.12 + (blade % 4) * 0.055;
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     const sideX = -dz;
     const sideZ = dx;
     const base = positions.length / 3;
-    const widths = [0.078, 0.066, 0.043, 0.002];
+    const widths = [0.105, 0.092, 0.066, 0.002];
     for (let segment = 0; segment < 4; segment += 1) {
       const t = segment / 3;
-      const centerX = dx * (lean * t * t + Math.sin(t * Math.PI) * 0.025);
-      const centerZ = dz * (lean * t * t + Math.sin(t * Math.PI) * 0.025);
+      const centerX = dx * (lean * t * t + Math.sin(t * Math.PI) * 0.03);
+      const centerZ = dz * (lean * t * t + Math.sin(t * Math.PI) * 0.03);
       const y = height * t;
       const width = widths[segment];
       positions.push(
@@ -1075,7 +1076,9 @@ function createLeafLitterGeometry(): THREE.BufferGeometry {
 function createWorldGrass(seed: number): THREE.Group {
   const group = new THREE.Group();
   group.name = "Sylvaria_Continuous_Grass_Cover";
-  const count = 360000;
+  // Uniform random sampling keeps the distribution organic; the broad tufts overlap
+  // to hide exposed soil without creating visible rows or a tiled pattern.
+  const count = 900000;
   const material = new THREE.MeshStandardMaterial({
     color: "#87965f",
     side: THREE.DoubleSide,
@@ -1101,10 +1104,10 @@ function createWorldGrass(seed: number): THREE.Group {
     const slopeX = (sampleRelief(nx + 0.004, nz) - groundY) / 1.6;
     const slopeZ = (sampleRelief(nx, nz + 0.004) - groundY) / 1.6;
     const slope = Math.hypot(slopeX, slopeZ);
-    if (slope > 0.82 || hash(index, seed, 11) > 0.995) continue;
+    if (slope > 0.94 || hash(index, seed, 11) > 0.997) continue;
 
     const open = getOpenHabitatInfluence(x, z);
-    const scale = 0.48 + hash(index, seed, 13) * (0.34 + open * 0.18);
+    const scale = 0.72 + hash(index, seed, 13) * (0.34 + open * 0.12);
     dummy.position.set(x, groundY + 0.012, z);
     dummy.rotation.set(
       Math.atan(slopeZ) * 0.55,
@@ -1112,9 +1115,9 @@ function createWorldGrass(seed: number): THREE.Group {
       -Math.atan(slopeX) * 0.55,
     );
     dummy.scale.set(
-      scale * (0.82 + hash(index, seed, 19) * 0.36),
+      scale * (0.88 + hash(index, seed, 19) * 0.42),
       scale,
-      scale * (0.82 + hash(index, seed, 23) * 0.36),
+      scale * (0.88 + hash(index, seed, 23) * 0.42),
     );
     dummy.updateMatrix();
     grass.setMatrixAt(placed, dummy.matrix);
