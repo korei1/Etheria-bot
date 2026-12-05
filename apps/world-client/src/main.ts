@@ -33,7 +33,7 @@ const ariaPreviewX = -108;
 const ariaPreviewZ = 58;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
 const ariaPreviewTarget = new THREE.Vector3(ariaPreviewX, ariaGroundY + 0.9, ariaPreviewZ);
-camera.position.set(ariaPreviewX + 105, ariaGroundY + 72, ariaPreviewZ + 128);
+camera.position.set(ariaPreviewX + 12, ariaGroundY + 8, ariaPreviewZ + 15);
 camera.lookAt(ariaPreviewTarget);
 
 const renderer = new THREE.WebGLRenderer({
@@ -60,8 +60,8 @@ if (pondWater?.material instanceof THREE.MeshPhysicalMaterial) {
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.minDistance = 24;
-controls.maxDistance = 260;
+controls.minDistance = 3;
+controls.maxDistance = 70;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.target.copy(ariaPreviewTarget);
 controls.update();
@@ -80,11 +80,11 @@ let ariaMixer: THREE.AnimationMixer | null = null;
 const clock = new THREE.Clock();
 
 void loadAriaCharacter()
-  .then(({ model, mixer }) => {
+  .then(({ model, mixer, animationWarning }) => {
     model.position.set(ariaPreviewX, ariaGroundY, ariaPreviewZ);
     scene.add(model);
     ariaMixer = mixer;
-    status.textContent = `${sylvariaProfile.displayName} · Aria chargée · idle actif, walk prêt.`;
+    status.textContent = animationWarning\n      ? `${sylvariaProfile.displayName} · personnage chargé · ${animationWarning}`\n      : `${sylvariaProfile.displayName} · personnage chargé · idle et marche prêts.`;
   })
   .catch((error: unknown) => {
     console.error("Impossible de charger Aria :", error);
