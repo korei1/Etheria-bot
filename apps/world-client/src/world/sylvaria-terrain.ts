@@ -665,7 +665,7 @@ function createForest(seed: number): THREE.Group {
       const elevationBand = THREE.MathUtils.clamp((groundY + 12) / 28, 0, 1);
       const coniferShare = 0.2 + elevationBand * 0.42;
       const conifer = hash(treeIndex, seed, 19) > 1 - coniferShare;
-      const height = 13 + hash(treeIndex, seed, 23) * 10;
+      const height = 8 + hash(treeIndex, seed, 23) * 5;
       const materialIndex = Math.floor(hash(treeIndex, seed, 31) * leafMaterials.length);
       const treeSeed = treeIndex + seed;
       const treeArchetype = Math.abs(Math.floor(treeSeed)) % 4;
@@ -678,8 +678,8 @@ function createForest(seed: number): THREE.Group {
       );
       tree.position.set(worldX, groundY - 0.15, worldZ);
       tree.rotation.y = hash(treeIndex, seed, 43) * Math.PI * 2;
-      const scale = (0.82 + hash(treeIndex, seed, 47) * 0.46) *
-        (!conifer && treeArchetype === 3 ? 1.32 : 1);
+      const scale = (0.78 + hash(treeIndex, seed, 47) * 0.30) *
+        (!conifer && treeArchetype === 3 ? 1.16 : 1);
       tree.scale.setScalar(scale);
       registerSylvariaTreeWind(tree, treeSeed, conifer ? 0.72 : 1);
       forest.add(tree);
@@ -1104,7 +1104,7 @@ function createWorldGrass(seed: number): THREE.Group {
     if (slope > 0.72 || hash(index, seed, 11) > 0.985) continue;
 
     const open = getOpenHabitatInfluence(x, z);
-    const scale = 0.92 + hash(index, seed, 13) * (0.88 + open * 0.48);
+    const scale = 0.42 + hash(index, seed, 13) * (0.28 + open * 0.16);
     dummy.position.set(x, groundY + 0.012, z);
     dummy.rotation.set(
       Math.atan(slopeZ) * 0.55,
@@ -1325,14 +1325,14 @@ function createForestFloor(seed: number): THREE.Group {
       shrubMaterial,
       shrubCounts[variant],
       seed + 2 + variant * 17,
-      0.45,
-      1.55,
+      0.32,
+      0.92,
       0.62,
       true,
     );
   }
-  addNaturalInstances(floor, createFernGeometry(), fernMaterial, 760, seed + 3, 0.8, 1.95, 0.02);
-  addNaturalInstances(floor, createGrassGeometry(), grassMaterial, 3200, seed + 21, 0.55, 1.55, 0.01);
+  addNaturalInstances(floor, createFernGeometry(), fernMaterial, 760, seed + 3, 0.62, 1.12, 0.02);
+  addNaturalInstances(floor, createGrassGeometry(), grassMaterial, 3200, seed + 21, 0.38, 0.82, 0.01);
 
   const leafGeometry = createLeafLitterGeometry();
   for (let materialIndex = 0; materialIndex < leafMaterials.length; materialIndex += 1) {
@@ -1591,11 +1591,11 @@ export function createSylvariaTerrain(): THREE.Group {
   group.add(createForestFloor(619));
   group.add(createOpenHabitat(
     MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ,
-    821, 2600, 260, "#829b58", 0.9, 1.65,
+    821, 2600, 260, "#829b58", 0.42, 0.78,
   ));
   group.add(createOpenHabitat(
     CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ,
-    947, 1350, 150, "#9aa66b", 0.58, 1.08,
+    947, 1350, 150, "#9aa66b", 0.34, 0.68,
   ));
   group.add(createSylvariaPond({
     x: POND_LAYOUT.x,
