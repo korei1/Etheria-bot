@@ -74,11 +74,6 @@ function createWaterGeometry(
   return geometry;
 }
 
-function smoothstep(value: number): number {
-  const t = THREE.MathUtils.clamp(value, 0, 1);
-  return t * t * (3 - 2 * t);
-}
-
 function createLilyPadGeometry(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0.16);
