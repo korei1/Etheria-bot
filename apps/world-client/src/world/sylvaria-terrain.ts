@@ -262,24 +262,60 @@ function createGroundNormalTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function enableGustWind(material: THREE.MeshStandardMaterial, strength: number): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSylvariaWindTime = { value: 0 };
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float uSylvariaWindTime;");
+    const windCode = [
+      "#include <begin_vertex>",
+      "vec4 windWorldPosition = modelMatrix * vec4(position, 1.0);",
+      "#ifdef USE_INSTANCING",
+      "windWorldPosition = modelMatrix * instanceMatrix * vec4(position, 1.0);",
+      "#endif",
+      "float windPhase = windWorldPosition.x * 0.037 + windWorldPosition.z * 0.029;",
+      "float gustPulse = smoothstep(0.58, 0.96, sin(uSylvariaWindTime * 0.58 + windPhase));",
+      "float gustEnvelope = gustPulse * (0.72 + 0.28 * sin(uSylvariaWindTime * 0.19 + windPhase * 0.37));",
+      "float heightMask = clamp(position.y * 0.72 + 0.38, 0.0, 1.0);",
+      "float windSway = gustEnvelope * heightMask * " + strength.toFixed(4) + ";",
+      "transformed.x += windSway * (0.72 + 0.28 * sin(uSylvariaWindTime * 0.8 + windPhase));",
+      "transformed.z += windSway * 0.34 * cos(uSylvariaWindTime * 0.63 + windPhase * 1.3);"
+    ].join("\\n");
+    shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", windCode);
+    material.userData.sylvariaWindShader = shader;
+  };
+  material.customProgramCacheKey = () => "sylvaria-gust-wind-" + strength.toFixed(4);
+}
 function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeometry {
   // Conifers keep their layered, tapered needle masses. Broadleaf trees use
   // separate blades so their foliage reads as leaves instead of smooth blobs.
   if (conifer) {
-    const geometry = new THREE.SphereGeometry(1, 40, 28);
-    const position = geometry.getAttribute("position");
-    for (let index = 0; index < position.count; index += 1) {
-      const x = position.getX(index);
-      const y = position.getY(index);
-      const z = position.getZ(index);
-      const irregularity =
-        1 +
-        Math.sin(x * 8 + seed) * 0.035 +
-        Math.cos(z * 11 - seed * 0.7) * 0.035 +
-        Math.sin((x + z) * 14 + seed * 1.3) * 0.022;
-      const taper = 1.02 - ((y + 1) * 0.5) * 0.72;
-      position.setXYZ(index, x * irregularity * taper, y * irregularity, z * irregularity * taper);
+    // Couronne étagée et irrégulière, avec sommet pointu et branches retombantes.
+    const radialSegments = 64;
+    const verticalSegments = 28;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let row = 0; row <= verticalSegments; row += 1) {
+      const t = row / verticalSegments;
+      const y = t * 2 - 1;
+      const profile = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.82)), 0.72);
+      for (let segment = 0; segment <= radialSegments; segment += 1) {
+        const angle = segment / radialSegments * Math.PI * 2;
+        const branchWave = Math.sin(angle * 9 + seed * 0.17 + t * 5.2) * 0.055
+          + Math.sin(angle * 17 - seed * 0.11) * 0.022;
+        const tierBreak = Math.pow(Math.max(0, Math.sin(t * Math.PI * 7 + seed * 0.08)), 5) * 0.075;
+        const radius = profile * (0.88 + branchWave + tierBreak);
+        const droop = Math.pow(Math.max(0, 1 - t), 2) * 0.08;
+        positions.push(Math.cos(angle) * radius, y - droop, Math.sin(angle) * radius);
+        if (row < verticalSegments && segment < radialSegments) {
+          const a = row * (radialSegments + 1) + segment;
+          const b = a + radialSegments + 1;
+          indices.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
     }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
@@ -595,6 +631,7 @@ function createForest(seed: number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: "#829f70", map: foliageTexture, roughness: 0.99 }),
     new THREE.MeshStandardMaterial({ color: "#c5c99f", map: foliageTexture, roughness: 0.98 }),
   ];
+  for (const material of leafMaterials) enableGustWind(material, 0.24);
   const trunkMaterial = new THREE.MeshStandardMaterial({
     color: "#c6b09a",
     map: barkTexture,
@@ -731,6 +768,7 @@ function createBerryPlants(seed: number): THREE.Group {
     roughness: 0.72,
     metalness: 0,
   });
+  enableGustWind(leafMaterial, 0.075);
   const bushGeometry = createShrubGeometry();
   const berriesGeometry = new THREE.SphereGeometry(0.095, 10, 8);
   const bushes = new THREE.InstancedMesh(bushGeometry, leafMaterial, 190);
@@ -818,7 +856,7 @@ function createBroadleafGroundCover(): THREE.BufferGeometry {
 function createShrubGeometry(): THREE.BufferGeometry {
   // One continuous, densely tessellated crown with uneven leaf-like lobes.
   // This keeps the silhouette organic without creating gaps between shells.
-  const geometry = new THREE.IcosahedronGeometry(1, 4);
+  const geometry = new THREE.IcosahedronGeometry(1, 5);
   const position = geometry.getAttribute("position");
   const lobes = [
     new THREE.Vector3(0.8, 0.25, 0.3).normalize(),
@@ -827,6 +865,9 @@ function createShrubGeometry(): THREE.BufferGeometry {
     new THREE.Vector3(-0.35, -0.18, -0.86).normalize(),
     new THREE.Vector3(0.55, -0.48, -0.2).normalize(),
     new THREE.Vector3(-0.8, -0.32, 0.25).normalize(),
+    new THREE.Vector3(0.02, -0.82, 0.56).normalize(),
+    new THREE.Vector3(0.72, 0.12, -0.68).normalize(),
+    new THREE.Vector3(-0.42, 0.82, 0.18).normalize(),
   ];
 
   for (let index = 0; index < position.count; index += 1) {
@@ -839,9 +880,10 @@ function createShrubGeometry(): THREE.BufferGeometry {
       lobeInfluence = Math.max(lobeInfluence, Math.pow(alignment, 9));
     }
     const broad = valueNoise(direction.x * 5 + 2, direction.z * 5 - 3, 97) * 0.055;
-    const leafRelief = Math.sin(direction.x * 24 + direction.y * 17) *
-      Math.cos(direction.z * 21 - direction.y * 13) * 0.018;
-    const radius = 0.84 + lobeInfluence * 0.22 + broad + leafRelief;
+    const leafRelief = Math.sin(direction.x * 31 + direction.y * 23) *
+      Math.cos(direction.z * 29 - direction.y * 19) * 0.026;
+    const fineLeafRelief = Math.sin(direction.x * 67 - direction.z * 51 + direction.y * 37) * 0.009;
+    const radius = 0.81 + lobeInfluence * 0.25 + broad + leafRelief + fineLeafRelief;
     position.setXYZ(
       index,
       direction.x * radius,
@@ -1236,6 +1278,7 @@ function createForestFloor(seed: number): THREE.Group {
     bumpScale: 0.075,
     roughness: 0.98,
   });
+  enableGustWind(shrubMaterial, 0.085);
   const mossMaterial = new THREE.MeshStandardMaterial({
     color: "#a2b17d",
     map: mossTexture,
