@@ -243,7 +243,7 @@ function createAquaticPlants(
   });
   const veinMaterial = new THREE.MeshStandardMaterial({ color: "#9bb47a", roughness: 1 });
   const reedMaterial = new THREE.MeshStandardMaterial({ color: "#748451", roughness: 0.96, side: THREE.DoubleSide });
-  enableSylvariaGustWind(reedMaterial, 0.16);
+  enableSylvariaGustWind(reedMaterial, 0.36);
   const submergedMaterial = new THREE.MeshStandardMaterial({
     color: "#466d55",
     roughness: 0.9,
