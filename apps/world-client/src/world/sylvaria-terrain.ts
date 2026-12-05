@@ -1026,7 +1026,7 @@ function createGrassGeometry(): THREE.BufferGeometry {
   const bladeCount = 11;
   for (let blade = 0; blade < bladeCount; blade += 1) {
     const angle = (blade / bladeCount) * Math.PI * 2 + (blade % 4) * 0.23;
-    const height = 0.38 + (blade % 5) * 0.11;
+    const height = (0.38 + (blade % 5) * 0.11) * 0.92;
     const lean = 0.12 + (blade % 4) * 0.055;
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
