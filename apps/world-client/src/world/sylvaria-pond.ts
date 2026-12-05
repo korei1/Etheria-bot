@@ -75,24 +75,29 @@ function createWaterGeometry(
 function createShoreGeometry(
   radiusX: number,
   radiusZ: number,
+  depth: number,
   seed: number,
 ): THREE.BufferGeometry {
-  const segments = 96;
-  const rings = 7;
+  const segments = 160;
+  const rings = 12;
   const positions: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let ring = 0; ring <= rings; ring += 1) {
     const t = ring / rings;
     for (let segment = 0; segment <= segments; segment += 1) {
       const angle = (segment / segments) * Math.PI * 2;
-      const inner = 0.94 + pondNoise(angle, seed) * 0.45;
-      const outer = 1.18 + pondNoise(angle, seed + 17);
+      const irregularity = pondNoise(angle, seed);
+      const inner = 0.64 + irregularity * 0.22;
+      const outer = 1.06 + irregularity;
       const radius = THREE.MathUtils.lerp(inner, outer, t);
+      const basinProgress = THREE.MathUtils.clamp((radius - 0.24) / 0.82, 0, 1);
+      const basinDepth = depth * (1 - smoothstep(basinProgress));
       const x = Math.cos(angle) * radiusX * radius;
       const z = Math.sin(angle) * radiusZ * radius;
-      const y = THREE.MathUtils.lerp(-0.2, 0, t) + Math.sin(t * Math.PI) * 0.025;
-      positions.push(x, y, z);
+      positions.push(x, -basinDepth + 0.012, z);
+      uvs.push(0.5 + x / (radiusX * 2.2), 0.5 + z / (radiusZ * 2.2));
 
       if (ring < rings && segment < segments) {
         const a = ring * (segments + 1) + segment;
@@ -104,11 +109,17 @@ function createShoreGeometry(
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+function smoothstep(value: number): number {
+  const t = THREE.MathUtils.clamp(value, 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 function createLilyPadGeometry(): THREE.BufferGeometry {
@@ -193,7 +204,7 @@ function createAquaticPlants(
 ): THREE.Group {
   const plants = new THREE.Group();
   plants.name = "Sylvaria_Aquatic_Plants";
-  const waterLevel = -depth * 0.28;
+  const waterLevel = -depth * 0.34;
   const padMaterial = new THREE.MeshStandardMaterial({
     color: "#668b58",
     roughness: 0.88,
@@ -295,10 +306,9 @@ function createAquaticPlants(
 }
 
 /**
- * Builds a reusable pond assembly (basin bed, sloped muddy margin and water).
- * It is not inserted into Sylvaria automatically: no pond position has been
- * approved in the current world layout. The terrain heightfield must be carved
- * at the chosen coordinates before this group is added to the scene.
+ * Builds the pond's basin details, sloped shoreline and water surface.
+ * The terrain heightfield must use the same basin profile so the shoreline
+ * meets the surrounding ground without floating.
  */
 export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   const {
@@ -322,7 +332,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   pond.userData.basinDepth = depth;
 
   const bed = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 96),
+    new THREE.CircleGeometry(1, 128),
     new THREE.MeshStandardMaterial({
       color: "#46564a",
       roughness: 1,
@@ -330,12 +340,12 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
     }),
   );
   bed.rotation.x = -Math.PI / 2;
-  bed.position.y = -depth;
-  bed.scale.set(radiusX * 0.93, radiusZ * 0.93, 1);
+  bed.position.y = -depth + 0.018;
+  bed.scale.set(radiusX * 0.27, radiusZ * 0.27, 1);
   bed.receiveShadow = true;
 
   const shore = new THREE.Mesh(
-    createShoreGeometry(radiusX, radiusZ, seed),
+    createShoreGeometry(radiusX, radiusZ, depth, seed),
     new THREE.MeshStandardMaterial({
       color: "#77735b",
       roughness: 1,
@@ -345,7 +355,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   shore.receiveShadow = true;
 
   const water = new THREE.Mesh(
-    createWaterGeometry(radiusX * 0.92, radiusZ * 0.92, seed),
+    createWaterGeometry(radiusX * 0.72, radiusZ * 0.72, seed),
     new THREE.MeshPhysicalMaterial({
       color: "#789b98",
       roughness: 0.19,
@@ -358,7 +368,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
       side: THREE.DoubleSide,
     }),
   );
-  water.position.y = -depth * 0.28;
+  water.position.y = -depth * 0.34;
   water.renderOrder = 2;
   water.receiveShadow = true;
 
