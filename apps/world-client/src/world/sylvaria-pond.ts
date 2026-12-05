@@ -331,6 +331,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
     metalness: 0,
     clearcoat: 0.62,
     clearcoatRoughness: 0.22,
+    envMapIntensity: 0.95,
     normalMap: waterNormalMap,
     normalScale: new THREE.Vector2(0.035, 0.035),
     transparent: true,
@@ -344,7 +345,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   );
   water.name = "Sylvaria_Pond_Water";
   water.position.y = -depth * 0.34;
-  water.receiveShadow = false;
+  water.receiveShadow = true;
   water.castShadow = false;
   water.userData.normalMap = waterNormalMap;
 
