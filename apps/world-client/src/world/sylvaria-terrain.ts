@@ -1,8 +1,13 @@
 import * as THREE from "three";
 import { createHeightfieldTerrain } from "./terrain";
+import { createSylvariaPond } from "./sylvaria-pond";
 
-const WORLD_SIZE = 320;
-const TERRAIN_SEGMENTS = 240;
+const WORLD_SIZE = 400;
+const TERRAIN_SEGMENTS = 300;
+
+const POND_LAYOUT = { x: 0, z: 0, radiusX: 17, radiusZ: 13, depth: 1.55 };
+const MEADOW_LAYOUT = { x: -108, z: 58, radiusX: 52, radiusZ: 37 };
+const CLEARING_LAYOUT = { x: 104, z: -72, radiusX: 39, radiusZ: 30 };
 
 function hash(x: number, z: number, seed: number): number {
   // Integer mixing avoids millions of expensive sine calls during world generation.
@@ -55,7 +60,7 @@ function fbm(x: number, z: number, seed: number): number {
  * Il s'agit d'une base de travail procédurale, pas d'une carte géographique
  * définitive. Aucun lieu nommé, cours d'eau, falaise ou camp n'est positionné ici.
  */
-function sampleRelief(x: number, z: number): number {
+function sampleBaseRelief(x: number, z: number): number {
   // Large-scale warping breaks up regular noise patterns and creates
   // connected hill systems rather than a uniformly undulating plane.
   const warpX = fbm(x * 1.25 + 8, z * 1.25 - 3, 11) * 0.34;
@@ -83,6 +88,52 @@ function sampleRelief(x: number, z: number): number {
     basins * 1.7 +
     fine * 0.48
   );
+}
+
+function ellipseInfluence(
+  worldX: number,
+  worldZ: number,
+  centerX: number,
+  centerZ: number,
+  radiusX: number,
+  radiusZ: number,
+): number {
+  const distance = Math.sqrt(
+    ((worldX - centerX) / radiusX) ** 2 +
+    ((worldZ - centerZ) / radiusZ) ** 2,
+  );
+  return 1 - THREE.MathUtils.smoothstep(distance, 0.82, 1.18);
+}
+
+function getOpenHabitatInfluence(worldX: number, worldZ: number): number {
+  return Math.max(
+    ellipseInfluence(worldX, worldZ, MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ),
+    ellipseInfluence(worldX, worldZ, CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ),
+    ellipseInfluence(worldX, worldZ, POND_LAYOUT.x, POND_LAYOUT.z, POND_LAYOUT.radiusX * 1.62, POND_LAYOUT.radiusZ * 1.72),
+  );
+}
+
+function sampleRelief(x: number, z: number): number {
+  const worldX = x * WORLD_SIZE;
+  const worldZ = z * WORLD_SIZE;
+  let height = sampleBaseRelief(x, z);
+
+  // The meadow and clearing follow the terrain, with only a slight softening of relief.
+  const meadow = ellipseInfluence(worldX, worldZ, MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ);
+  const clearing = ellipseInfluence(worldX, worldZ, CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ);
+  const meadowBase = sampleBaseRelief(MEADOW_LAYOUT.x / WORLD_SIZE, MEADOW_LAYOUT.z / WORLD_SIZE);
+  const clearingBase = sampleBaseRelief(CLEARING_LAYOUT.x / WORLD_SIZE, CLEARING_LAYOUT.z / WORLD_SIZE);
+  height = THREE.MathUtils.lerp(height, meadowBase, meadow * 0.16);
+  height = THREE.MathUtils.lerp(height, clearingBase, clearing * 0.12);
+
+  // A shallow, sloped depression is carved into the central pond basin.
+  const pondDistance = Math.sqrt(
+    (worldX / (POND_LAYOUT.radiusX * 1.34)) ** 2 +
+    (worldZ / (POND_LAYOUT.radiusZ * 1.34)) ** 2,
+  );
+  const basin = 1 - THREE.MathUtils.smoothstep(pondDistance, 0.48, 1.34);
+  height -= POND_LAYOUT.depth * basin;
+  return height;
 }
 
 function createProceduralTexture(
@@ -516,7 +567,8 @@ function createForest(seed: number): THREE.Group {
       // Forest cover forms irregular patches, leaving natural openings and meadow-like clearings.
       const coverPatch = (fbm(normalizedX * 4.2 + 3, normalizedZ * 4.2 - 7, seed + 151) + 1) * 0.5;
       const localCover = 0.5 + coverPatch * 0.4;
-      if (hash(treeIndex, seed, 13) > localCover || slope > 0.42) {
+      const openInfluence = getOpenHabitatInfluence(worldX, worldZ);
+      if (hash(treeIndex, seed, 13) > localCover * (1 - openInfluence) || slope > 0.42) {
         treeIndex += 1;
         continue;
       }
@@ -637,6 +689,7 @@ function createBerryPlants(seed: number): THREE.Group {
     const slopeX = sampleRelief((x + 1.5) / WORLD_SIZE, z / WORLD_SIZE) - groundY;
     const slopeZ = sampleRelief(x / WORLD_SIZE, (z + 1.5) / WORLD_SIZE) - groundY;
     if (Math.hypot(slopeX, slopeZ) > 0.48) continue;
+    if (hash(index, seed, 53) < getOpenHabitatInfluence(x, z)) continue;
 
     const scale = 0.62 + hash(index, seed, 13) * 0.68;
     const rotation = hash(index, seed, 17) * Math.PI * 2;
@@ -747,6 +800,7 @@ function addNaturalInstances(
     const slopeZ = sampleRelief(nx, nz + 0.006) - groundY;
 
     if (Math.hypot(slopeX, slopeZ) > 0.62) continue;
+    if (hash(index, seed, 61) < getOpenHabitatInfluence(x, z)) continue;
 
     const scale = minScale + hash(index, seed, 19) * (maxScale - minScale);
     dummy.position.set(x, groundY + yOffset * scale, z);
@@ -794,6 +848,7 @@ function createFallenLogs(seed: number): THREE.Group {
     const nx = x / WORLD_SIZE;
     const nz = z / WORLD_SIZE;
     const groundY = sampleRelief(nx, nz);
+    if (hash(index, seed, 29) < getOpenHabitatInfluence(x, z)) continue;
     const length = 2.8 + hash(index, seed, 13) * 4.5;
     const log = new THREE.Mesh(logGeometry, wood);
     log.scale.set(1, length, 1);
@@ -904,6 +959,7 @@ function createWildflowers(seed: number): THREE.Group {
     const sx = sampleRelief(nx + 0.005, nz) - groundY;
     const sz = sampleRelief(nx, nz + 0.005) - groundY;
     if (Math.hypot(sx, sz) > 0.48) continue;
+    if (hash(index, seed, 61) < getOpenHabitatInfluence(x, z)) continue;
 
     const scale = 0.65 + hash(index, seed, 17) * 0.85;
     const stemHeight = 0.18 + hash(index, seed, 19) * 0.24;
@@ -1007,6 +1063,7 @@ function createForestFloor(seed: number): THREE.Group {
       const x = (hash(index, seed + 31 + materialIndex, 3) - 0.5) * (WORLD_SIZE - 8);
       const z = (hash(index, seed + 31 + materialIndex, 7) - 0.5) * (WORLD_SIZE - 8);
       const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
+      if (hash(index, seed + materialIndex, 71) < getOpenHabitatInfluence(x, z)) continue;
       const scale = 0.35 + hash(index, seed + 31 + materialIndex, 13) * 0.9;
       leafDummy.position.set(x, groundY + 0.018, z);
       leafDummy.rotation.set(-Math.PI / 2, hash(index, seed + 31 + materialIndex, 17) * Math.PI * 2, 0);
@@ -1030,6 +1087,7 @@ function createForestFloor(seed: number): THREE.Group {
     const x = (hash(index, seed + 9, 3) - 0.5) * (WORLD_SIZE - 10);
     const z = (hash(index, seed + 9, 7) - 0.5) * (WORLD_SIZE - 10);
     const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
+    if (hash(index, seed + 9, 29) < getOpenHabitatInfluence(x, z)) continue;
     const scale = 0.55 + hash(index, seed + 9, 13) * 0.9;
 
     dummy.position.set(x, groundY + 0.14 * scale, z);
@@ -1054,6 +1112,104 @@ function createForestFloor(seed: number): THREE.Group {
   floor.add(createWildflowers(seed + 53));
   floor.add(createFallenLogs(seed + 11));
   return floor;
+}
+
+function createOpenHabitat(
+  centerX: number,
+  centerZ: number,
+  radiusX: number,
+  radiusZ: number,
+  seed: number,
+  grassCount: number,
+  flowerCount: number,
+  grassColor: string,
+  minGrassScale: number,
+  maxGrassScale: number,
+): THREE.Group {
+  const habitat = new THREE.Group();
+  const grassMaterial = new THREE.MeshStandardMaterial({
+    color: grassColor,
+    side: THREE.DoubleSide,
+    roughness: 1,
+  });
+  const grass = new THREE.InstancedMesh(createGrassGeometry(), grassMaterial, grassCount);
+  const dummy = new THREE.Object3D();
+  let placedGrass = 0;
+
+  for (let index = 0; index < grassCount * 3 && placedGrass < grassCount; index += 1) {
+    const x = centerX + (hash(index, seed, 3) - 0.5) * radiusX * 2;
+    const z = centerZ + (hash(index, seed, 7) - 0.5) * radiusZ * 2;
+    const ellipse = ((x - centerX) / radiusX) ** 2 + ((z - centerZ) / radiusZ) ** 2;
+    if (ellipse > 0.94 || hash(index, seed, 11) > 0.88) continue;
+    const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
+    const scale = minGrassScale + hash(index, seed, 13) * (maxGrassScale - minGrassScale);
+    dummy.position.set(x, groundY + 0.015, z);
+    dummy.rotation.y = hash(index, seed, 17) * Math.PI * 2;
+    dummy.scale.set(scale * (0.82 + hash(index, seed, 19) * 0.34), scale, scale * (0.82 + hash(index, seed, 23) * 0.34));
+    dummy.updateMatrix();
+    grass.setMatrixAt(placedGrass, dummy.matrix);
+    grass.setColorAt(placedGrass, new THREE.Color().setHSL(
+      0.22 + hash(index, seed, 29) * 0.08,
+      0.2 + hash(index, seed, 31) * 0.2,
+      0.34 + hash(index, seed, 37) * 0.18,
+    ));
+    placedGrass += 1;
+  }
+  grass.count = placedGrass;
+  grass.instanceMatrix.needsUpdate = true;
+  if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+  habitat.add(grass);
+
+  const stemMaterial = new THREE.MeshStandardMaterial({ color: "#637b48", roughness: 1 });
+  const petalMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
+  const centerMaterial = new THREE.MeshStandardMaterial({ color: "#d5b45e", roughness: 0.9 });
+  const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.008, 0.012, 0.22, 5), stemMaterial, flowerCount);
+  const petals = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), petalMaterial, flowerCount * 5);
+  const centers = new THREE.InstancedMesh(new THREE.SphereGeometry(0.032, 8, 6), centerMaterial, flowerCount);
+  const flowerPalette = ["#eee8d8", "#e7d9a8", "#d9c6d5", "#e2bdb0"];
+  let placedFlowers = 0;
+  let placedPetals = 0;
+
+  for (let index = 0; index < flowerCount * 3 && placedFlowers < flowerCount; index += 1) {
+    const x = centerX + (hash(index, seed + 43, 3) - 0.5) * radiusX * 1.9;
+    const z = centerZ + (hash(index, seed + 43, 7) - 0.5) * radiusZ * 1.9;
+    const ellipse = ((x - centerX) / radiusX) ** 2 + ((z - centerZ) / radiusZ) ** 2;
+    if (ellipse > 0.9) continue;
+    const groundY = sampleRelief(x / WORLD_SIZE, z / WORLD_SIZE);
+    const scale = 0.6 + hash(index, seed + 43, 13) * 0.8;
+    const stemHeight = 0.16 + hash(index, seed + 43, 17) * 0.15;
+    dummy.position.set(x, groundY + stemHeight * 0.5, z);
+    dummy.rotation.set(0, hash(index, seed + 43, 19) * Math.PI * 2, 0);
+    dummy.scale.set(1, stemHeight / 0.22, 1);
+    dummy.updateMatrix();
+    stems.setMatrixAt(placedFlowers, dummy.matrix);
+
+    const flowerColor = new THREE.Color(flowerPalette[Math.floor(hash(index, seed + 43, 23) * flowerPalette.length)]);
+    for (let petal = 0; petal < 5; petal += 1) {
+      const angle = petal / 5 * Math.PI * 2 + hash(index, seed + 43, petal + 29) * 0.16;
+      dummy.position.set(x + Math.cos(angle) * 0.045 * scale, groundY + stemHeight + 0.01, z + Math.sin(angle) * 0.045 * scale);
+      dummy.rotation.set(0.15, -angle, (hash(index, seed + 43, petal + 37) - 0.5) * 0.2);
+      dummy.scale.set(0.045 * scale, 0.016 * scale, 0.026 * scale);
+      dummy.updateMatrix();
+      petals.setMatrixAt(placedPetals, dummy.matrix);
+      petals.setColorAt(placedPetals, flowerColor);
+      placedPetals += 1;
+    }
+    dummy.position.set(x, groundY + stemHeight + 0.012, z);
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    centers.setMatrixAt(placedFlowers, dummy.matrix);
+    placedFlowers += 1;
+  }
+  stems.count = placedFlowers;
+  centers.count = placedFlowers;
+  petals.count = placedPetals;
+  stems.instanceMatrix.needsUpdate = true;
+  centers.instanceMatrix.needsUpdate = true;
+  petals.instanceMatrix.needsUpdate = true;
+  if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
+  habitat.add(stems, petals, centers);
+  return habitat;
 }
 
 export function createSylvariaTerrain(): THREE.Group {
@@ -1109,6 +1265,8 @@ export function createSylvariaTerrain(): THREE.Group {
   const forestSoil = new THREE.Color("#b4b58a");
   const highGrass = new THREE.Color("#c6c18f");
   const exposedStone = new THREE.Color("#d0cbbb");
+  const meadowGrass = new THREE.Color("#a8b879");
+  const clearingGrass = new THREE.Color("#b7bd83");
 
   for (let index = 0; index < terrainPositions.count; index += 1) {
     const elevation = THREE.MathUtils.clamp(
@@ -1120,6 +1278,12 @@ export function createSylvariaTerrain(): THREE.Group {
     const color = wetSoil.clone().lerp(forestSoil, THREE.MathUtils.smoothstep(elevation, 0.08, 0.52));
     color.lerp(highGrass, THREE.MathUtils.smoothstep(elevation, 0.55, 0.88) * 0.42);
     color.lerp(exposedStone, THREE.MathUtils.smoothstep(steepness, 0.22, 0.62) * 0.78);
+    const worldX = terrainPositions.getX(index);
+    const worldZ = terrainPositions.getZ(index);
+    const meadowMask = ellipseInfluence(worldX, worldZ, MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ);
+    const clearingMask = ellipseInfluence(worldX, worldZ, CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ);
+    color.lerp(meadowGrass, meadowMask * 0.78);
+    color.lerp(clearingGrass, clearingMask * 0.72);
     const offset = index * 3;
     terrainColors[offset] = color.r;
     terrainColors[offset + 1] = color.g;
@@ -1130,6 +1294,23 @@ export function createSylvariaTerrain(): THREE.Group {
   group.add(terrain);
   group.add(createForest(307));
   group.add(createForestFloor(619));
+  group.add(createOpenHabitat(
+    MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ,
+    821, 2600, 260, "#829b58", 0.9, 1.65,
+  ));
+  group.add(createOpenHabitat(
+    CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ,
+    947, 1350, 150, "#9aa66b", 0.58, 1.08,
+  ));
+  group.add(createSylvariaPond({
+    x: POND_LAYOUT.x,
+    z: POND_LAYOUT.z,
+    bankHeight: sampleBaseRelief(0, 0),
+    radiusX: POND_LAYOUT.radiusX,
+    radiusZ: POND_LAYOUT.radiusZ,
+    depth: POND_LAYOUT.depth,
+    seed: 127,
+  }));
 
   return group;
 }
