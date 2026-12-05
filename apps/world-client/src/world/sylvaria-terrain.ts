@@ -279,7 +279,7 @@ function enableGustWind(material: THREE.MeshStandardMaterial, strength: number):
       "float windSway = gustEnvelope * heightMask * " + strength.toFixed(4) + ";",
       "transformed.x += windSway * (0.72 + 0.28 * sin(uSylvariaWindTime * 0.8 + windPhase));",
       "transformed.z += windSway * 0.34 * cos(uSylvariaWindTime * 0.63 + windPhase * 1.3);"
-    ].join("\\n");
+    ].join("\n");
     shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", windCode);
     material.userData.sylvariaWindShader = shader;
   };
