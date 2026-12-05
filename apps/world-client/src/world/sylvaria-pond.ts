@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { Water } from "three/addons/objects/Water.js";
 
 export interface SylvariaPondOptions {
   /** World-space position. The location is intentionally supplied by the caller. */
@@ -54,7 +53,7 @@ function createWaterNormalTexture(): THREE.DataTexture {
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(4, 4);
+  texture.repeat.set(3, 3);
   texture.needsUpdate = true;
   return texture;
 }
@@ -325,26 +324,29 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   pond.userData.waterLevel = -depth * 0.34;
   pond.userData.basinDepth = depth;
 
-  const water = new Water(
+  const waterNormalMap = createWaterNormalTexture();
+  const waterMaterial = new THREE.MeshPhysicalMaterial({
+    color: "#496f65",
+    roughness: 0.24,
+    metalness: 0,
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.22,
+    normalMap: waterNormalMap,
+    normalScale: new THREE.Vector2(0.035, 0.035),
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const water = new THREE.Mesh(
     createWaterGeometry(radiusX * 0.72, radiusZ * 0.72, seed),
-    {
-      textureWidth: 512,
-      textureHeight: 512,
-      waterNormals: createWaterNormalTexture(),
-      sunDirection: new THREE.Vector3(-92, 138, 76).normalize(),
-      sunColor: 0x8fa89b,
-      waterColor: 0x496f6c,
-      distortionScale: 0.85,
-      fog: true,
-    },
+    waterMaterial,
   );
   water.name = "Sylvaria_Pond_Water";
-  water.material.side = THREE.DoubleSide;
   water.position.y = -depth * 0.34;
-  water.material.uniforms["alpha"].value = 0.98;
-  water.material.uniforms["size"].value = 1.35;
-  water.receiveShadow = true;
+  water.receiveShadow = false;
   water.castShadow = false;
+  water.userData.normalMap = waterNormalMap;
 
   // The terrain heightfield itself forms the basin. Only water and aquatic
   // vegetation are added here, avoiding a separate floating shore or bottom.
