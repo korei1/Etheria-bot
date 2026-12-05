@@ -7,12 +7,6 @@ function makeLoft(
   radialSegments = 24,
   longitudinalSegments = 48,
 ): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(
-    sections.map((section) => new THREE.Vector3(section.width, section.centerY, section.centerZ)),
-    false,
-    "catmullrom",
-    0.35,
-  );
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -51,7 +45,7 @@ function makeLoft(
       if (row < longitudinalSegments && column < radialSegments) {
         const a = row * (radialSegments + 1) + column;
         const b = a + radialSegments + 1;
-        indices.push(a, b, a + 1, b, b + 1, a + 1);
+        indices.push(a, a + 1, b, a + 1, b + 1, b);
       }
     }
   }
