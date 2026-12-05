@@ -1610,3 +1610,7 @@ export function createSylvariaTerrain(): THREE.Group {
 
   return group;
 }
+
+export function getSylvariaGroundHeight(worldX: number, worldZ: number): number {
+  return sampleRelief(worldX / WORLD_SIZE, worldZ / WORLD_SIZE);
+}
