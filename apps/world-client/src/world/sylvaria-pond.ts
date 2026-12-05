@@ -10,6 +10,8 @@ export interface SylvariaPondOptions {
   radiusZ: number;
   /** Water depth below the bank edge. */
   depth?: number;
+  /** Samples the uncarved terrain so the shoreline follows its natural slope. */
+  sampleGroundHeight?: (worldX: number, worldZ: number) => number;
   /** Optional irregularity seed for a repeatable shoreline. */
   seed?: number;
 }
@@ -76,6 +78,8 @@ function createShoreGeometry(
   radiusX: number,
   radiusZ: number,
   depth: number,
+  bankHeight: number,
+  sampleGroundHeight: ((worldX: number, worldZ: number) => number) | undefined,
   seed: number,
 ): THREE.BufferGeometry {
   const segments = 160;
@@ -90,13 +94,14 @@ function createShoreGeometry(
       const angle = (segment / segments) * Math.PI * 2;
       const irregularity = pondNoise(angle, seed);
       const inner = 0.64 + irregularity * 0.22;
-      const outer = 1.06 + irregularity;
+      const outer = 1 + irregularity;
       const radius = THREE.MathUtils.lerp(inner, outer, t);
       const basinProgress = THREE.MathUtils.clamp((radius - 0.24) / 0.82, 0, 1);
       const basinDepth = depth * (1 - smoothstep(basinProgress));
       const x = Math.cos(angle) * radiusX * radius;
       const z = Math.sin(angle) * radiusZ * radius;
-      positions.push(x, -basinDepth + 0.012, z);
+      const groundHeight = sampleGroundHeight?.(x, z) ?? bankHeight;
+      positions.push(x, groundHeight - bankHeight - basinDepth + 0.012, z);
       uvs.push(0.5 + x / (radiusX * 2.2), 0.5 + z / (radiusZ * 2.2));
 
       if (ring < rings && segment < segments) {
@@ -318,6 +323,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
     radiusX,
     radiusZ,
     depth = 1.35,
+    sampleGroundHeight,
     seed = 23,
   } = options;
 
@@ -345,7 +351,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   bed.receiveShadow = true;
 
   const shore = new THREE.Mesh(
-    createShoreGeometry(radiusX, radiusZ, depth, seed),
+    createShoreGeometry(radiusX, radiusZ, depth, bankHeight, sampleGroundHeight, seed),
     new THREE.MeshStandardMaterial({
       color: "#77735b",
       roughness: 1,
