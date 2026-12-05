@@ -10,7 +10,7 @@ export interface SylvariaPondOptions {
   radiusZ: number;
   /** Water depth below the bank edge. */
   depth?: number;
-  /** Samples the uncarved terrain so the shoreline follows its natural slope. */
+  /** Samples the carved terrain so marginal plants sit directly on the basin banks. */
   sampleGroundHeight?: (worldX: number, worldZ: number) => number;
   /** Optional irregularity seed for a repeatable shoreline. */
   seed?: number;
@@ -266,9 +266,8 @@ function createAquaticPlants(
 }
 
 /**
- * Builds the pond's basin details, sloped shoreline and water surface.
- * The terrain heightfield must use the same basin profile so the shoreline
- * meets the surrounding ground without floating.
+ * Adds the water surface and aquatic plants to a basin already carved into
+ * the terrain heightfield. No separate bottom or shoreline mesh is created.
  */
 export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   const {
@@ -289,7 +288,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   const pond = new THREE.Group();
   pond.name = "Sylvaria_Pond";
   pond.position.set(x, bankHeight, z);
-  pond.userData.waterLevel = -depth * 0.28;
+  pond.userData.waterLevel = -depth * 0.34;
   pond.userData.basinDepth = depth;
 
   const water = new THREE.Mesh(
