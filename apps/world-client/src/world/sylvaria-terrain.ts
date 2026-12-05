@@ -2,11 +2,18 @@ import * as THREE from "three";
 import { createHeightfieldTerrain } from "./terrain";
 
 const WORLD_SIZE = 320;
-const TERRAIN_SEGMENTS = 360;
+const TERRAIN_SEGMENTS = 320;
 
 function hash(x: number, z: number, seed: number): number {
-  const value = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
-  return value - Math.floor(value);
+  // Integer mixing avoids millions of expensive sine calls during world generation.
+  let value =
+    Math.imul(x | 0, 0x1e35a7bd) ^
+    Math.imul(z | 0, 0x94d049bb) ^
+    Math.imul(seed | 0, 0x369dea0f);
+  value = Math.imul(value ^ (value >>> 16), 0x7feb352d);
+  value = Math.imul(value ^ (value >>> 15), 0x846ca68b);
+  value ^= value >>> 16;
+  return (value >>> 0) / 4294967295;
 }
 
 function smooth(value: number): number {
@@ -33,7 +40,7 @@ function fbm(x: number, z: number, seed: number): number {
   let frequency = 1;
   let normalizer = 0;
 
-  for (let octave = 0; octave < 5; octave += 1) {
+  for (let octave = 0; octave < 4; octave += 1) {
     total += valueNoise(x * frequency, z * frequency, seed + octave * 19) * amplitude;
     normalizer += amplitude;
     amplitude *= 0.5;
@@ -134,7 +141,7 @@ function createProceduralTexture(
 
 function createGroundTexture(): THREE.CanvasTexture {
   return createProceduralTexture(
-    1024,
+    512,
     [
       [49, 65, 43],
       [68, 82, 49],
@@ -446,7 +453,7 @@ function createForest(seed: number): THREE.Group {
   const forest = new THREE.Group();
   forest.name = "Sylvaria_Organic_Forest";
 
-  const foliageTexture = createProceduralTexture(512, [
+  const foliageTexture = createProceduralTexture(256, [
     [38, 63, 35], [55, 81, 43], [76, 101, 54], [91, 108, 61],
   ], 5, 211);
   const barkTexture = createProceduralTexture(512, [
