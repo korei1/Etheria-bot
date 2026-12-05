@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Water } from "three/addons/objects/Water.js";
 
 export interface SylvariaPondOptions {
   /** World-space position. The location is intentionally supplied by the caller. */
@@ -27,6 +28,35 @@ function pondNoise(angle: number, seed: number): number {
     Math.sin(angle * 7 - seed * 0.41) * 0.018 +
     Math.cos(angle * 11 + seed * 0.19) * 0.009
   );
+}
+
+
+function createWaterNormalTexture(): THREE.DataTexture {
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const nx = Math.sin(u * 3 + Math.sin(v * 2) * 0.8) * 0.22 +
+        Math.sin(v * 5 + u * 0.7) * 0.09;
+      const ny = Math.cos(v * 4 + Math.sin(u * 2) * 0.7) * 0.2 +
+        Math.cos(u * 6 - v * 0.5) * 0.08;
+      const normal = new THREE.Vector3(nx, ny, 1).normalize();
+      const offset = (y * size + x) * 4;
+      data[offset] = Math.round((normal.x * 0.5 + 0.5) * 255);
+      data[offset + 1] = Math.round((normal.y * 0.5 + 0.5) * 255);
+      data[offset + 2] = Math.round((normal.z * 0.5 + 0.5) * 255);
+      data[offset + 3] = 255;
+    }
+  }
+
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(4, 4);
+  texture.needsUpdate = true;
+  return texture;
 }
 
 function createWaterGeometry(
@@ -295,63 +325,26 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   pond.userData.waterLevel = -depth * 0.34;
   pond.userData.basinDepth = depth;
 
-  const waterMaterial = new THREE.MeshPhysicalMaterial({
-    color: "#668f8d",
-    roughness: 0.13,
-    metalness: 0.02,
-    clearcoat: 0.95,
-    clearcoatRoughness: 0.08,
-    transparent: true,
-    opacity: 0.94,
-    depthWrite: true,
-    side: THREE.DoubleSide,
-  });
-  const waterUniforms = { time: { value: 0 } };
-  waterMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.uEtheriaTime = waterUniforms.time;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nuniform float uEtheriaTime;\nvarying vec3 vEtheriaWaterPosition;",
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-          float etheriaWaveA = sin(position.x * 0.43 + position.z * 0.21 + uEtheriaTime * 0.72);
-          float etheriaWaveB = sin(position.z * 0.66 - position.x * 0.17 + uEtheriaTime * 0.51);
-          float etheriaWaveC = sin((position.x + position.z) * 0.92 + uEtheriaTime * 0.34);
-          transformed.y += etheriaWaveA * 0.026 + etheriaWaveB * 0.014 + etheriaWaveC * 0.006;
-          vec4 etheriaWaterWorld = modelMatrix * vec4(transformed, 1.0);
-          vEtheriaWaterPosition = etheriaWaterWorld.xyz;`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nuniform float uEtheriaTime;\nvarying vec3 vEtheriaWaterPosition;",
-      )
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-          float etheriaRippleA = sin(vEtheriaWaterPosition.x * 1.8 + vEtheriaWaterPosition.z * 1.25 + uEtheriaTime * 0.72);
-          float etheriaRippleB = sin(vEtheriaWaterPosition.z * 2.7 - vEtheriaWaterPosition.x * 0.85 - uEtheriaTime * 0.46);
-          float etheriaRipple = (etheriaRippleA * 0.5 + etheriaRippleB * 0.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.53, 0.51), 0.12 + etheriaRipple * 0.055);
-          diffuseColor.rgb += vec3(0.035, 0.052, 0.047) * max(0.0, etheriaRipple) * 0.18;`,
-      );
-  };
-  waterMaterial.customProgramCacheKey = () => "etheria-sylvaria-ripple-water-v1";
-
-  const water = new THREE.Mesh(
+  const water = new Water(
     createWaterGeometry(radiusX * 0.72, radiusZ * 0.72, seed),
-    waterMaterial,
+    {
+      textureWidth: 512,
+      textureHeight: 512,
+      waterNormals: createWaterNormalTexture(),
+      sunDirection: new THREE.Vector3(-92, 138, 76).normalize(),
+      sunColor: 0xfff2d8,
+      waterColor: 0x527f7d,
+      distortionScale: 1.65,
+      size: 1.15,
+      fog: true,
+    },
   );
+  water.name = "Sylvaria_Pond_Water";
   water.position.y = -depth * 0.34;
-  water.renderOrder = 2;
+  water.material.uniforms["alpha"].value = 0.91;
+  water.material.uniforms["size"].value = 1.15;
   water.receiveShadow = true;
   water.castShadow = false;
-  water.onBeforeRender = () => {
-    waterUniforms.time.value = performance.now() * 0.001;
-  };
 
   // The terrain heightfield itself forms the basin. Only water and aquatic
   // vegetation are added here, avoiding a separate floating shore or bottom.
