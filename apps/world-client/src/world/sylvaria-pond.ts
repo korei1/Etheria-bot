@@ -335,7 +335,6 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
       sunColor: 0xfff2d8,
       waterColor: 0x527f7d,
       distortionScale: 1.65,
-      size: 1.15,
       fog: true,
     },
   );
