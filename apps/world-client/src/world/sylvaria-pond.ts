@@ -63,8 +63,8 @@ function createWaterGeometry(
   radiusZ: number,
   seed: number,
 ): THREE.BufferGeometry {
-  const segments = 96;
-  const rings = 8;
+  const segments = 160;
+  const rings = 20;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -381,19 +381,19 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
 
   const waterNormalMap = createWaterNormalTexture();
   const waterMaterial = new THREE.MeshPhysicalMaterial({
-    color: "#82a99b",
-    roughness: 0.14,
+    color: "#587364",
+    roughness: 0.24,
     metalness: 0,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.1,
-    transmission: 0.28,
-    thickness: 0.55,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.2,
+    transmission: 0.035,
+    thickness: 0.22,
     ior: 1.333,
-    attenuationColor: new THREE.Color("#5f8c7c"),
-    attenuationDistance: 5,
-    envMapIntensity: 1.2,
+    attenuationColor: new THREE.Color("#526b5b"),
+    attenuationDistance: 2.8,
+    envMapIntensity: 0.55,
     normalMap: waterNormalMap,
-    normalScale: new THREE.Vector2(0.3, 0.3),
+    normalScale: new THREE.Vector2(0.095, 0.095),
     side: THREE.DoubleSide,
     shadowSide: THREE.DoubleSide,
   });
@@ -406,14 +406,14 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <begin_vertex>",
       `vec3 transformed = vec3(position);
-       float pondWaveA = sin(position.x * 0.72 + uPondTime * 1.25) * 0.045;
-       float pondWaveB = cos(position.z * 0.91 - uPondTime * 0.95) * 0.032;
-       float pondWaveC = sin((position.x + position.z) * 1.6 + uPondTime * 0.72) * 0.014;
+       float pondWaveA = sin(position.x * 0.34 + position.z * 0.19 + uPondTime * 0.62) * 0.012;
+       float pondWaveB = cos(position.z * 0.41 - position.x * 0.13 - uPondTime * 0.48) * 0.008;
+       float pondWaveC = sin((position.x - position.z) * 0.72 + uPondTime * 0.37) * 0.004;
        transformed.y += pondWaveA + pondWaveB + pondWaveC;`,
     );
     waterMaterial.userData.pondShader = shader;
   };
-  waterMaterial.customProgramCacheKey = () => "sylvaria-pond-waves-v2";
+  waterMaterial.customProgramCacheKey = () => "sylvaria-pond-waves-v3";
   const water = new THREE.Mesh(
     createWaterGeometry(radiusX * 0.68, radiusZ * 0.68, seed),
     waterMaterial,
