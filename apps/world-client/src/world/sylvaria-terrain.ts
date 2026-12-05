@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { createHeightfieldTerrain } from "./terrain";
 import { createSylvariaPond } from "./sylvaria-pond";
-import { enableSylvariaGustWind } from "./sylvaria-wind";
+import { enableSylvariaGustWind, registerSylvariaTreeWind } from "./sylvaria-wind";
 
 const WORLD_SIZE = 400;
 const TERRAIN_SEGMENTS = 720;
@@ -627,7 +627,7 @@ function createForest(seed: number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: "#829f70", map: foliageTexture, roughness: 0.99 }),
     new THREE.MeshStandardMaterial({ color: "#c5c99f", map: foliageTexture, roughness: 0.98 }),
   ];
-  for (const material of leafMaterials) enableSylvariaGustWind(material, 0.58);
+  for (const material of leafMaterials) enableSylvariaGustWind(material, 0.14);
   const trunkMaterial = new THREE.MeshStandardMaterial({
     color: "#c6b09a",
     map: barkTexture,
@@ -681,6 +681,7 @@ function createForest(seed: number): THREE.Group {
       const scale = (0.82 + hash(treeIndex, seed, 47) * 0.46) *
         (!conifer && treeArchetype === 3 ? 1.32 : 1);
       tree.scale.setScalar(scale);
+      registerSylvariaTreeWind(tree, treeSeed, conifer ? 0.72 : 1);
       forest.add(tree);
       treeIndex += 1;
     }
