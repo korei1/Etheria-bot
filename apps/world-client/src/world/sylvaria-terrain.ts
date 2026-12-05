@@ -764,7 +764,6 @@ function createBerryPlants(seed: number): THREE.Group {
     roughness: 0.72,
     metalness: 0,
   });
-  enableSylvariaGustWind(berryMaterial, 0.18);
   enableSylvariaGustWind(leafMaterial, 0.30);
   const bushGeometry = createShrubGeometry(Math.abs(Math.floor(seed)) % 4);
   const berriesGeometry = new THREE.SphereGeometry(0.095, 10, 8);
