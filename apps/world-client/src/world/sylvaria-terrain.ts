@@ -149,33 +149,82 @@ function createGroundTexture(): THREE.CanvasTexture {
 }
 
 function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeometry {
-  const geometry = new THREE.SphereGeometry(1, 40, 28);
-  const position = geometry.getAttribute("position");
-
-  for (let index = 0; index < position.count; index += 1) {
-    const x = position.getX(index);
-    const y = position.getY(index);
-    const z = position.getZ(index);
-    const irregularity =
-      1 +
-      Math.sin(x * 8 + seed) * 0.035 +
-      Math.cos(z * 11 - seed * 0.7) * 0.035 +
-      Math.sin((x + z) * 14 + seed * 1.3) * 0.022;
-
-    let taper = 1;
-    if (conifer) {
-      const vertical = (y + 1) * 0.5;
-      taper = 1.02 - vertical * 0.72;
+  // Conifers keep their layered, tapered needle masses. Broadleaf trees use
+  // separate blades so their foliage reads as leaves instead of smooth blobs.
+  if (conifer) {
+    const geometry = new THREE.SphereGeometry(1, 40, 28);
+    const position = geometry.getAttribute("position");
+    for (let index = 0; index < position.count; index += 1) {
+      const x = position.getX(index);
+      const y = position.getY(index);
+      const z = position.getZ(index);
+      const irregularity =
+        1 +
+        Math.sin(x * 8 + seed) * 0.035 +
+        Math.cos(z * 11 - seed * 0.7) * 0.035 +
+        Math.sin((x + z) * 14 + seed * 1.3) * 0.022;
+      const taper = 1.02 - ((y + 1) * 0.5) * 0.72;
+      position.setXYZ(index, x * irregularity * taper, y * irregularity, z * irregularity * taper);
     }
-
-    position.setXYZ(
-      index,
-      x * irregularity * taper,
-      y * irregularity,
-      z * irregularity * taper,
-    );
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
   }
 
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const leafCount = 156;
+  const longitudinalSteps = 6;
+  const widthSteps = 2;
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+  for (let leaf = 0; leaf < leafCount; leaf += 1) {
+    // Fibonacci distribution covers the crown without a visible latitude grid.
+    const y = 1 - ((leaf + 0.5) / leafCount) * 2;
+    const radial = Math.sqrt(Math.max(0, 1 - y * y));
+    const angle = leaf * goldenAngle + seed * 0.017;
+    const normal = new THREE.Vector3(Math.cos(angle) * radial, y, Math.sin(angle) * radial).normalize();
+    const reference = Math.abs(normal.y) > 0.88
+      ? new THREE.Vector3(1, 0, 0)
+      : new THREE.Vector3(0, 1, 0);
+    const tangent = new THREE.Vector3().crossVectors(reference, normal).normalize();
+    const side = new THREE.Vector3().crossVectors(normal, tangent).normalize();
+    const twist = hash(leaf, seed, 151) * Math.PI * 2;
+    const direction = tangent.clone().multiplyScalar(Math.cos(twist))
+      .addScaledVector(side, Math.sin(twist)).normalize();
+    const widthAxis = new THREE.Vector3().crossVectors(normal, direction).normalize();
+    const length = 0.22 + hash(leaf, seed, 157) * 0.15;
+    const width = 0.052 + hash(leaf, seed, 163) * 0.027;
+    const base = positions.length / 3;
+
+    for (let step = 0; step <= longitudinalSteps; step += 1) {
+      const t = step / longitudinalSteps;
+      const widthProfile = Math.pow(Math.sin(Math.PI * t), 0.72);
+      const center = normal.clone().multiplyScalar(0.94 + Math.sin(Math.PI * t) * 0.045)
+        .addScaledVector(direction, (t - 0.42) * length);
+      for (let across = 0; across <= widthSteps; across += 1) {
+        const lateral = (across / widthSteps) * 2 - 1;
+        const ridge = (1 - Math.abs(lateral)) * 0.012;
+        const vertex = center.clone()
+          .addScaledVector(widthAxis, lateral * width * widthProfile)
+          .addScaledVector(normal, ridge);
+        positions.push(vertex.x, vertex.y, vertex.z);
+      }
+    }
+
+    for (let step = 0; step < longitudinalSteps; step += 1) {
+      for (let across = 0; across < widthSteps; across += 1) {
+        const a = base + step * (widthSteps + 1) + across;
+        const b = a + widthSteps + 1;
+        indices.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
