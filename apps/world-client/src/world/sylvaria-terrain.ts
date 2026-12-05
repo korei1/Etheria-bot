@@ -550,36 +550,105 @@ function createTree(
   };
 
   if (conifer) {
-    // La densité, l'espacement et l'ouverture des étages changent selon le conifère.
-    const tierCounts = [5, 9, 3, 5];
-    const spreads = [0.39, 0.36, 0.47, 0.31];
-    const tierHeights = [0.19, 0.16, 0.145, 0.21];
-    // Chaque arbre conserve son type, mais développe un nombre d'étages et
-    // des proportions qui lui sont propres : aucun empilement identique.
+    // Les conifères sont construits branche par branche, et non comme des
+    // cônes superposés. Chaque étage possède ses propres branches, courbures
+    // et rameaux secondaires.
+    const tierCounts = [7, 10, 4, 6];
     const tierOffset = Math.floor(hash(Math.floor(seed), coniferVariant, 101) * 5) - 2;
     const tiers = Math.max(3, tierCounts[coniferVariant] + tierOffset);
     const spreadFactor = 0.82 + hash(Math.floor(seed), coniferVariant, 103) * 0.38;
     const heightFactor = 0.84 + hash(Math.floor(seed), coniferVariant, 107) * 0.34;
+    const foliageParts: THREE.BufferGeometry[] = [];
+    const whorlRotation = hash(Math.floor(seed), coniferVariant, 109) * Math.PI * 2;
+    const branchBaseLength = [0.34, 0.30, 0.43, 0.25][coniferVariant];
+    const branchRise = [0.035, 0.095, -0.035, 0.14][coniferVariant];
+    const branchDroop = [0.12, 0.035, 0.015, 0.025][coniferVariant];
+
     for (let tier = 0; tier < tiers; tier += 1) {
       const t = tier / Math.max(1, tiers - 1);
-      const tierShape = 0.82 + hash(tier, Math.floor(seed), 109) * 0.34;
-      const radius = height * (spreads[coniferVariant] * (1 - t) + (coniferVariant === 2 ? 0.075 : 0.035)) * spreadFactor * tierShape;
-      const y = trunkHeight * (0.27 + t * (coniferVariant === 2 ? 0.93 : 0.86)) +
-        (hash(tier, Math.floor(seed), 113) - 0.5) * height * 0.025;
-      const verticalScale = height * (tierHeights[coniferVariant] + (1 - t) * 0.035) *
-        heightFactor * (0.88 + hash(tier, Math.floor(seed), 127) * 0.24);
-      addCrown(
-        Math.sin(seed + tier * 1.7) * height * (0.012 + coniferVariant * 0.003) +
-          (hash(tier, Math.floor(seed), 131) - 0.5) * height * 0.025,
-        y,
-        Math.cos(seed * 0.7 + tier) * height * 0.018 +
-          (hash(tier, Math.floor(seed), 137) - 0.5) * height * 0.022,
-        radius,
-        verticalScale,
-        radius * (0.82 + hash(tier, seed, 89) * 0.28),
-        hash(tier, seed, 97) * Math.PI,
-      );
+      const crownFactor = Math.pow(1 - t, coniferVariant === 2 ? 0.72 : 0.9);
+      const branchCount = Math.max(3, [6, 7, 5, 5][coniferVariant] +
+        Math.floor(hash(tier, Math.floor(seed), 113) * 4) - 1);
+      const tierY = trunkHeight * (0.24 + t * (coniferVariant === 2 ? 0.94 : 0.88)) +
+        (hash(tier, Math.floor(seed), 127) - 0.5) * height * 0.018;
+      const tierLength = height * branchBaseLength * crownFactor * spreadFactor *
+        (0.84 + hash(tier, Math.floor(seed), 131) * 0.34);
+
+      for (let branch = 0; branch < branchCount; branch += 1) {
+        const branchSeed = tier * 31 + branch;
+        const angle = whorlRotation + (branch / branchCount) * Math.PI * 2 +
+          (hash(branchSeed, seed, 137) - 0.5) * 0.34;
+        const dx = Math.cos(angle);
+        const dz = Math.sin(angle);
+        const length = tierLength * (0.82 + hash(branchSeed, seed, 139) * 0.34);
+        const start = new THREE.Vector3(dx * topRadius * 0.55, tierY, dz * topRadius * 0.55);
+        const tipY = tierY + length * (branchRise - branchDroop * (0.35 + t * 0.65) +
+          (hash(branchSeed, seed, 149) - 0.5) * 0.12);
+        const end = new THREE.Vector3(dx * length, tipY, dz * length);
+        const middle = start.clone().lerp(end, 0.52);
+        middle.y += length * (coniferVariant === 0 ? -0.035 : 0.025) +
+          (hash(branchSeed, seed, 151) - 0.5) * length * 0.08;
+        middle.x += dx * length * 0.035;
+        middle.z += dz * length * 0.035;
+        const branchCurve = new THREE.CatmullRomCurve3([start, middle, end]);
+        const branchRadius = height * (0.0085 + hash(branchSeed, seed, 157) * 0.0035);
+        foliageParts.push(createTaperedTube(branchCurve, 10, 5, branchRadius, height * 0.001));
+
+        // Les rameaux partent réellement de la branche mère. Leur longueur,
+        // leur inclinaison et leur nombre changent d'une branche à l'autre.
+        const twigCount = 2 + Math.floor(hash(branchSeed, seed, 163) * 3);
+        for (let twig = 0; twig < twigCount; twig += 1) {
+          const along = 0.34 + (twig / Math.max(1, twigCount - 1)) * 0.48;
+          const twigStart = branchCurve.getPointAt(along);
+          const side = twig % 2 === 0 ? -1 : 1;
+          const twigAngle = angle + side * (0.48 + hash(twig, branchSeed, 167) * 0.48);
+          const twigLength = length * (0.19 + hash(twig, branchSeed, 173) * 0.13) *
+            (1 - along * 0.28);
+          const twigEnd = twigStart.clone().add(new THREE.Vector3(
+            Math.cos(twigAngle) * twigLength,
+            twigLength * (0.08 + branchRise - branchDroop * 0.35),
+            Math.sin(twigAngle) * twigLength,
+          ));
+          const twigMiddle = twigStart.clone().lerp(twigEnd, 0.56);
+          twigMiddle.y += twigLength * 0.035;
+          const twigCurve = new THREE.CatmullRomCurve3([twigStart, twigMiddle, twigEnd]);
+          foliageParts.push(createTaperedTube(
+            twigCurve, 7, 4,
+            branchRadius * (0.48 + hash(twig, branchSeed, 179) * 0.16),
+            height * 0.00055,
+          ));
+        }
+
+        // De petits rameaux terminaux prolongent la silhouette en aiguilles
+        // fines, avec des pointes orientées vers l'extérieur et légèrement haut.
+        const sprayCount = 3 + Math.floor(hash(branchSeed, seed, 181) * 3);
+        for (let spray = 0; spray < sprayCount; spray += 1) {
+          const along = 0.48 + (spray / Math.max(1, sprayCount - 1)) * 0.48;
+          const sprayStart = branchCurve.getPointAt(along);
+          const sprayAngle = angle + (hash(spray, branchSeed, 191) - 0.5) * 1.15;
+          const sprayLength = height * (0.045 + hash(spray, branchSeed, 193) * 0.035) *
+            (1 - t * 0.38);
+          const sprayEnd = sprayStart.clone().add(new THREE.Vector3(
+            Math.cos(sprayAngle) * sprayLength,
+            sprayLength * (0.18 + hash(spray, branchSeed, 197) * 0.42),
+            Math.sin(sprayAngle) * sprayLength,
+          ));
+          const sprayCurve = new THREE.CatmullRomCurve3([
+            sprayStart,
+            sprayStart.clone().lerp(sprayEnd, 0.52).add(new THREE.Vector3(0, sprayLength * 0.08, 0)),
+            sprayEnd,
+          ]);
+          foliageParts.push(createTaperedTube(
+            sprayCurve, 5, 3, height * 0.0022, height * 0.00015,
+          ));
+        }
+      }
     }
+
+    const foliage = new THREE.Mesh(mergeTreeGeometries(foliageParts), leafMaterial);
+    foliage.castShadow = true;
+    foliage.receiveShadow = true;
+    tree.add(foliage);
   } else if (archetype === 1) {
     // Birch: a tall, slim crown and a light, straight trunk.
     addCrown(0, trunkHeight + height * 0.2, 0, height * 0.29, height * 0.43, height * 0.29, seed);
