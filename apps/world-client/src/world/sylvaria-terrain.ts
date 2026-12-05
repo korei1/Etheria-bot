@@ -505,10 +505,9 @@ function createTree(
     crown.position.set(x, y, z);
     crown.scale.set(sx, sy, sz);
     crown.rotation.y = rotation;
-    // Fine leaf meshes do not cast unstable, overly dark individual shadows.
-    // Trunks retain shadows while ambient skylight keeps the understory readable.
-    crown.castShadow = false;
-    crown.receiveShadow = false;
+    // The full canopy casts a soft, readable foliage shadow onto the forest floor.
+    crown.castShadow = true;
+    crown.receiveShadow = true;
     tree.add(crown);
   };
 
@@ -995,6 +994,104 @@ function createLeafLitterGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
+
+function createWorldGrass(seed: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "Sylvaria_Continuous_Grass_Cover";
+  const count = 14000;
+  const material = new THREE.MeshStandardMaterial({
+    color: "#87965f",
+    side: THREE.DoubleSide,
+    roughness: 1,
+  });
+  const grass = new THREE.InstancedMesh(createGrassGeometry(), material, count);
+  const dummy = new THREE.Object3D();
+  let placed = 0;
+
+  for (let index = 0; index < count * 3 && placed < count; index += 1) {
+    const x = (hash(index, seed, 3) - 0.5) * (WORLD_SIZE - 6);
+    const z = (hash(index, seed, 7) - 0.5) * (WORLD_SIZE - 6);
+    const pondDistance = Math.sqrt(
+      ((x - POND_LAYOUT.x) / (POND_LAYOUT.radiusX * 0.92)) ** 2 +
+      ((z - POND_LAYOUT.z) / (POND_LAYOUT.radiusZ * 0.92)) ** 2,
+    );
+    if (pondDistance < 0.88) continue;
+
+    const nx = x / WORLD_SIZE;
+    const nz = z / WORLD_SIZE;
+    const groundY = sampleRelief(nx, nz);
+    const slopeX = (sampleRelief(nx + 0.004, nz) - groundY) / 1.6;
+    const slopeZ = (sampleRelief(nx, nz + 0.004) - groundY) / 1.6;
+    const slope = Math.hypot(slopeX, slopeZ);
+    if (slope > 0.72 || hash(index, seed, 11) > 0.88) continue;
+
+    const open = getOpenHabitatInfluence(x, z);
+    const scale = 0.62 + hash(index, seed, 13) * (0.72 + open * 0.42);
+    dummy.position.set(x, groundY + 0.012, z);
+    dummy.rotation.set(
+      Math.atan(slopeZ) * 0.55,
+      hash(index, seed, 17) * Math.PI * 2,
+      -Math.atan(slopeX) * 0.55,
+    );
+    dummy.scale.set(
+      scale * (0.82 + hash(index, seed, 19) * 0.36),
+      scale,
+      scale * (0.82 + hash(index, seed, 23) * 0.36),
+    );
+    dummy.updateMatrix();
+    grass.setMatrixAt(placed, dummy.matrix);
+    grass.setColorAt(placed, new THREE.Color().setHSL(
+      0.20 + hash(index, seed, 29) * 0.09,
+      0.22 + hash(index, seed, 31) * 0.18,
+      0.34 + hash(index, seed, 37) * 0.17,
+    ));
+    placed += 1;
+  }
+
+  grass.count = placed;
+  grass.instanceMatrix.needsUpdate = true;
+  if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+  grass.castShadow = false;
+  grass.receiveShadow = true;
+  group.add(grass);
+  return group;
+}
+
+
+function createFlowerPetalGeometry(): THREE.BufferGeometry {
+  const lengthSegments = 7;
+  const widthSegments = 5;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let lengthIndex = 0; lengthIndex <= lengthSegments; lengthIndex += 1) {
+    const t = lengthIndex / lengthSegments;
+    const width = 0.052 * Math.pow(Math.sin(Math.PI * t), 0.72) * (0.78 + 0.22 * t);
+    for (let widthIndex = 0; widthIndex <= widthSegments; widthIndex += 1) {
+      const across = (widthIndex / widthSegments) * 2 - 1;
+      const x = across * width;
+      const y = t * 0.13;
+      const cup = 0.018 * Math.sin(Math.PI * t) + 0.012 * across * across;
+      positions.push(x, y, cup);
+      if (lengthIndex < lengthSegments && widthIndex < widthSegments) {
+        const a = lengthIndex * (widthSegments + 1) + widthIndex;
+        const b = a + widthSegments + 1;
+        indices.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.rotateX(-Math.PI / 2);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function createWildflowers(seed: number): THREE.Group {
   const group = new THREE.Group();
   group.name = "Sylvaria_Wildflowers";
@@ -1006,7 +1103,7 @@ function createWildflowers(seed: number): THREE.Group {
   });
   const centerMaterial = new THREE.MeshStandardMaterial({ color: "#d5b45e", roughness: 0.9 });
   const stemGeometry = new THREE.CylinderGeometry(0.009, 0.014, 0.24, 5);
-  const petalGeometry = new THREE.SphereGeometry(1, 8, 6);
+  const petalGeometry = createFlowerPetalGeometry();
   const centerGeometry = new THREE.SphereGeometry(0.035, 8, 6);
   const stems = new THREE.InstancedMesh(stemGeometry, stemMaterial, 560);
   const centers = new THREE.InstancedMesh(centerGeometry, centerMaterial, 560);
@@ -1041,14 +1138,14 @@ function createWildflowers(seed: number): THREE.Group {
     const petalColor = new THREE.Color(palette[flowerType]);
     for (let petal = 0; petal < 5; petal += 1) {
       const angle = (petal / 5) * Math.PI * 2 + hash(index, seed, petal + 31) * 0.18;
-      const radius = 0.055 * scale;
+      const radius = 0.035 * scale;
       dummy.position.set(
         x + Math.cos(angle) * radius,
-        groundY + stemHeight + 0.012 * scale,
+        groundY + stemHeight + 0.008 * scale,
         z + Math.sin(angle) * radius,
       );
-      dummy.rotation.set(0.12, -angle, (hash(index, seed, petal + 41) - 0.5) * 0.25);
-      dummy.scale.set(0.052 * scale, 0.018 * scale, 0.028 * scale);
+      dummy.rotation.set(0, Math.PI * 0.5 - angle, (hash(index, seed, petal + 41) - 0.5) * 0.16);
+      dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       petals.setMatrixAt(petalCount, dummy.matrix);
       petals.setColorAt(petalCount, petalColor);
@@ -1068,6 +1165,12 @@ function createWildflowers(seed: number): THREE.Group {
   petals.count = petalCount;
   petals.instanceMatrix.needsUpdate = true;
   if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
+  stems.castShadow = true;
+  centers.castShadow = true;
+  petals.castShadow = true;
+  stems.receiveShadow = true;
+  centers.receiveShadow = true;
+  petals.receiveShadow = true;
   group.add(stems, centers, petals);
   return group;
 }
@@ -1242,7 +1345,7 @@ function createOpenHabitat(
   const petalMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
   const centerMaterial = new THREE.MeshStandardMaterial({ color: "#d5b45e", roughness: 0.9 });
   const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.008, 0.012, 0.22, 5), stemMaterial, flowerCount);
-  const petals = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), petalMaterial, flowerCount * 5);
+  const petals = new THREE.InstancedMesh(createFlowerPetalGeometry(), petalMaterial, flowerCount * 5);
   const centers = new THREE.InstancedMesh(new THREE.SphereGeometry(0.032, 8, 6), centerMaterial, flowerCount);
   const flowerPalette = ["#eee8d8", "#e7d9a8", "#d9c6d5", "#e2bdb0"];
   let placedFlowers = 0;
@@ -1265,9 +1368,9 @@ function createOpenHabitat(
     const flowerColor = new THREE.Color(flowerPalette[Math.floor(hash(index, seed + 43, 23) * flowerPalette.length)]);
     for (let petal = 0; petal < 5; petal += 1) {
       const angle = petal / 5 * Math.PI * 2 + hash(index, seed + 43, petal + 29) * 0.16;
-      dummy.position.set(x + Math.cos(angle) * 0.045 * scale, groundY + stemHeight + 0.01, z + Math.sin(angle) * 0.045 * scale);
-      dummy.rotation.set(0.15, -angle, (hash(index, seed + 43, petal + 37) - 0.5) * 0.2);
-      dummy.scale.set(0.045 * scale, 0.016 * scale, 0.026 * scale);
+      dummy.position.set(x + Math.cos(angle) * 0.035 * scale, groundY + stemHeight + 0.008, z + Math.sin(angle) * 0.035 * scale);
+      dummy.rotation.set(0, Math.PI * 0.5 - angle, (hash(index, seed + 43, petal + 37) - 0.5) * 0.16);
+      dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       petals.setMatrixAt(placedPetals, dummy.matrix);
       petals.setColorAt(placedPetals, flowerColor);
@@ -1286,6 +1389,12 @@ function createOpenHabitat(
   centers.instanceMatrix.needsUpdate = true;
   petals.instanceMatrix.needsUpdate = true;
   if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
+  stems.castShadow = true;
+  petals.castShadow = true;
+  centers.castShadow = true;
+  stems.receiveShadow = true;
+  petals.receiveShadow = true;
+  centers.receiveShadow = true;
   habitat.add(stems, petals, centers);
   return habitat;
 }
@@ -1376,6 +1485,7 @@ export function createSylvariaTerrain(): THREE.Group {
 
   terrainGeometry.setAttribute("color", new THREE.BufferAttribute(terrainColors, 3));
   group.add(terrain);
+  group.add(createWorldGrass(733));
   group.add(createForest(307));
   group.add(createForestFloor(619));
   group.add(createOpenHabitat(
