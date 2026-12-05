@@ -25,7 +25,24 @@ export async function loadAriaCharacter(): Promise<AriaCharacter> {
   sourceModel.traverse((object) => {
     if (object instanceof THREE.Mesh) {
       object.castShadow = true;
-      object.receiveShadow = true;
+      // Évite que les ombres propres au rig assombrissent toute la peau
+      // ou les vêtements sur certains angles de lumière.
+      object.receiveShadow = false;
+      object.frustumCulled = false;
+
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (material instanceof THREE.MeshStandardMaterial) {
+          // Le GLB embarque déjà ses textures : on conserve leur dessin et
+          // on rétablit une base blanche pour ne pas les multiplier par du noir.
+          material.color.set("#ffffff");
+          if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
+          material.metalness = 0;
+          material.roughness = Math.max(material.roughness, 0.72);
+          material.side = THREE.DoubleSide;
+          material.needsUpdate = true;
+        }
+      }
     }
   });
 
