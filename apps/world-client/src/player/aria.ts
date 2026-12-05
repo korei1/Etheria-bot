@@ -5,46 +5,71 @@ import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 const ARIA_MODEL_URL = "/assets/characters/annomotion-1203_1__rigged_blender__1_.glb";
 const IDLE_URL = "/assets/animations/idle_loop_blender.fbx";
 const WALK_URL = "/assets/animations/walk_loop_blender.fbx";
+const TARGET_CHARACTER_HEIGHT = 1.7;
 
 export interface AriaCharacter {
   model: THREE.Group;
   mixer: THREE.AnimationMixer;
-  idle: THREE.AnimationAction;
-  walk: THREE.AnimationAction;
+  idle: THREE.AnimationAction | null;
+  walk: THREE.AnimationAction | null;
+  animationWarning: string | null;
 }
 
 export async function loadAriaCharacter(): Promise<AriaCharacter> {
   const gltfLoader = new GLTFLoader();
   const fbxLoader = new FBXLoader();
 
-  const [gltf, idleSource, walkSource] = await Promise.all([
-    gltfLoader.loadAsync(ARIA_MODEL_URL),
-    fbxLoader.loadAsync(IDLE_URL),
-    fbxLoader.loadAsync(WALK_URL),
-  ]);
-
-  const model = gltf.scene;
-  model.name = "Aria";
-  model.traverse((object) => {
+  // Le modèle doit rester visible même si un fichier d'animation échoue.
+  const gltf = await gltfLoader.loadAsync(ARIA_MODEL_URL);
+  const sourceModel = gltf.scene;
+  sourceModel.traverse((object) => {
     if (object instanceof THREE.Mesh) {
       object.castShadow = true;
       object.receiveShadow = true;
     }
   });
 
-  const idleClip = idleSource.animations[0];
-  const walkClip = walkSource.animations[0];
-  if (!idleClip || !walkClip) {
-    throw new Error("Les animations idle et walk d'Aria sont introuvables.");
+  // Normalise la taille du modèle et aligne ses pieds sur le sol.
+  const originalBounds = new THREE.Box3().setFromObject(sourceModel);
+  const originalHeight = originalBounds.max.y - originalBounds.min.y;
+  if (Number.isFinite(originalHeight) && originalHeight > 0.0001) {
+    sourceModel.scale.multiplyScalar(TARGET_CHARACTER_HEIGHT / originalHeight);
   }
+  const scaledBounds = new THREE.Box3().setFromObject(sourceModel);
+  sourceModel.position.y -= scaledBounds.min.y;
 
-  const mixer = new THREE.AnimationMixer(model);
-  const idle = mixer.clipAction(idleClip);
-  const walk = mixer.clipAction(walkClip);
-  idle.setLoop(THREE.LoopRepeat, Infinity);
-  walk.setLoop(THREE.LoopRepeat, Infinity);
-  idle.play();
+  const model = new THREE.Group();
+  model.name = "Aria";
+  model.add(sourceModel);
+
+  const mixer = new THREE.AnimationMixer(sourceModel);
+  const [idleResult, walkResult] = await Promise.allSettled([
+    fbxLoader.loadAsync(IDLE_URL),
+    fbxLoader.loadAsync(WALK_URL),
+  ]);
+
+  const idleClip = idleResult.status === "fulfilled" ? idleResult.value.animations[0] : undefined;
+  const walkClip = walkResult.status === "fulfilled" ? walkResult.value.animations[0] : undefined;
+  const idle = idleClip ? mixer.clipAction(idleClip) : null;
+  const walk = walkClip ? mixer.clipAction(walkClip) : null;
+
+  idle?.setLoop(THREE.LoopRepeat, Infinity);
+  walk?.setLoop(THREE.LoopRepeat, Infinity);
+  idle?.play();
+
+  const missingAnimations = [
+    !idleClip ? "idle" : null,
+    !walkClip ? "marche" : null,
+  ].filter((value): value is string => value !== null);
 
   model.userData.animationActions = { idle, walk };
-  return { model, mixer, idle, walk };
+  return {
+    model,
+    mixer,
+    idle,
+    walk,
+    animationWarning: missingAnimations.length
+      ? `Animations indisponibles : ${missingAnimations.join(", ")}. Le personnage reste affiché.`
+      : null,
+  };
 }
