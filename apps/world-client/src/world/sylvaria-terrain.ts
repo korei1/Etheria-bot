@@ -1032,7 +1032,7 @@ function createGrassGeometry(): THREE.BufferGeometry {
     const sideX = -dz;
     const sideZ = dx;
     const base = positions.length / 3;
-    const widths = [0.043, 0.036, 0.023, 0.0015];
+    const widths = [0.078, 0.066, 0.043, 0.002];
     for (let segment = 0; segment < 4; segment += 1) {
       const t = segment / 3;
       const centerX = dx * (lean * t * t + Math.sin(t * Math.PI) * 0.025);
@@ -1075,7 +1075,7 @@ function createLeafLitterGeometry(): THREE.BufferGeometry {
 function createWorldGrass(seed: number): THREE.Group {
   const group = new THREE.Group();
   group.name = "Sylvaria_Continuous_Grass_Cover";
-  const count = 220000;
+  const count = 360000;
   const material = new THREE.MeshStandardMaterial({
     color: "#87965f",
     side: THREE.DoubleSide,
