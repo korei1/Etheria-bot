@@ -115,12 +115,12 @@ function createLilyPadGeometry(): THREE.BufferGeometry {
   shape.lineTo(0, 0);
 
   const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.025,
+    depth: 0.04,
     bevelEnabled: true,
     bevelSegments: 2,
     steps: 1,
     bevelSize: 0.012,
-    bevelThickness: 0.012,
+    bevelThickness: 0.018,
     curveSegments: 20,
   });
   geometry.rotateX(-Math.PI / 2);
@@ -136,7 +136,9 @@ function createLilyPadGeometry(): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
-}function createReedLeafGeometry(): THREE.BufferGeometry {
+}
+
+function createReedLeafGeometry(): THREE.BufferGeometry {
   // Rubans foliaires courbés et effilés : plusieurs feuilles par touffe,
   // avec une largeur et une inclinaison légèrement différentes.
   const positions: number[] = [];
@@ -189,7 +191,9 @@ function createLilyPadGeometry(): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
-}function createSubmergedPlantGeometry(): THREE.BufferGeometry {
+}
+
+function createSubmergedPlantGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
   for (let leaf = 0; leaf < 7; leaf += 1) {
@@ -259,14 +263,14 @@ function createAquaticPlants(
     const x = Math.cos(angle) * radiusX * radial;
     const z = Math.sin(angle) * radiusZ * radial;
     const scale = 0.48 + pondHash(index, seed, 17) * 0.43;
-    dummy.position.set(x, waterLevel + 0.025 + pondHash(index, seed, 19) * 0.012, z);
+    dummy.position.set(x, waterLevel + 0.075 + pondHash(index, seed, 19) * 0.012, z);
     dummy.rotation.set(0, angle + pondHash(index, seed, 23), 0);
     dummy.scale.set(scale * 0.9, scale, scale);
     dummy.updateMatrix();
     pads.setMatrixAt(index, dummy.matrix);
 
     for (let vein = 0; vein < 3; vein += 1) {
-      dummy.position.set(x, waterLevel + 0.046, z);
+      dummy.position.set(x, waterLevel + 0.092, z);
       dummy.rotation.set(Math.PI / 2, angle + vein * Math.PI / 3, 0);
       dummy.scale.set(scale, scale, scale);
       dummy.updateMatrix();
@@ -287,7 +291,7 @@ function createAquaticPlants(
   const reedStemGeometry = new THREE.CylinderGeometry(0.006, 0.014, 0.82, 8, 4);
   const reedStems = new THREE.InstancedMesh(reedStemGeometry, reedMaterial, 84);
   for (let index = 0; index < 42; index += 1) {
-    const angle = (index / 34) * Math.PI * 2 + pondHash(index, seed, 29) * 0.28;
+    const angle = (index / 42) * Math.PI * 2 + pondHash(index, seed, 29) * 0.28;
     const radial = 0.94 + pondHash(index, seed, 31) * 0.12;
     const x = Math.cos(angle) * radiusX * radial;
     const z = Math.sin(angle) * radiusZ * radial;
