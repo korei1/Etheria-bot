@@ -13,7 +13,7 @@ export function createWorldScene(): WorldScene {
   // Atmosphère humide et brumeuse, sans créer de géographie fictive.
   const mistColor = new THREE.Color("#aebbb0");
   scene.background = mistColor;
-  scene.fog = new THREE.FogExp2(mistColor, 0.006);
+  scene.fog = new THREE.FogExp2(mistColor, 0.0028);
 
   // Une lumière hémisphérique adoucit les zones à l'ombre, mais ne crée
   // aucune ombre concurrente. La lumière directionnelle ci-dessous est
