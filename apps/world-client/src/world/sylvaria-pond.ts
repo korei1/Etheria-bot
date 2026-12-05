@@ -14,6 +14,11 @@ export interface SylvariaPondOptions {
   seed?: number;
 }
 
+function pondHash(x: number, z: number, seed: number): number {
+  const value = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
+  return value - Math.floor(value);
+}
+
 function pondNoise(angle: number, seed: number): number {
   return (
     Math.sin(angle * 3 + seed * 0.73) * 0.035 +
@@ -211,15 +216,14 @@ function createAquaticPlants(
   const veinGeometry = new THREE.CylinderGeometry(0.003, 0.006, 0.34, 5);
   const veins = new THREE.InstancedMesh(veinGeometry, veinMaterial, 18);
   const dummy = new THREE.Object3D();
-  const veinCount = 18;
   for (let index = 0; index < 18; index += 1) {
     const angle = index * 2.399 + seed * 0.13;
-    const radial = 0.18 + hash(index, seed, 11) * 0.48;
+    const radial = 0.18 + pondHash(index, seed, 11) * 0.48;
     const x = Math.cos(angle) * radiusX * radial;
     const z = Math.sin(angle) * radiusZ * radial;
-    const scale = 0.48 + hash(index, seed, 17) * 0.43;
-    dummy.position.set(x, waterLevel + 0.025 + hash(index, seed, 19) * 0.012, z);
-    dummy.rotation.set(0, angle + hash(index, seed, 23), 0);
+    const scale = 0.48 + pondHash(index, seed, 17) * 0.43;
+    dummy.position.set(x, waterLevel + 0.025 + pondHash(index, seed, 19) * 0.012, z);
+    dummy.rotation.set(0, angle + pondHash(index, seed, 23), 0);
     dummy.scale.set(scale * 0.9, scale, scale);
     dummy.updateMatrix();
     pads.setMatrixAt(index, dummy.matrix);
@@ -244,12 +248,12 @@ function createAquaticPlants(
     34,
   );
   for (let index = 0; index < 34; index += 1) {
-    const angle = (index / 34) * Math.PI * 2 + hash(index, seed, 29) * 0.28;
-    const radial = 0.94 + hash(index, seed, 31) * 0.12;
+    const angle = (index / 34) * Math.PI * 2 + pondHash(index, seed, 29) * 0.28;
+    const radial = 0.94 + pondHash(index, seed, 31) * 0.12;
     const x = Math.cos(angle) * radiusX * radial;
     const z = Math.sin(angle) * radiusZ * radial;
-    const height = 0.72 + hash(index, seed, 37) * 0.42;
-    const clusterScale = 0.72 + hash(index, seed, 41) * 0.55;
+    const height = 0.72 + pondHash(index, seed, 37) * 0.42;
+    const clusterScale = 0.72 + pondHash(index, seed, 41) * 0.55;
 
     dummy.position.set(x, waterLevel - 0.14, z);
     dummy.rotation.set(0, angle, 0);
@@ -274,13 +278,13 @@ function createAquaticPlants(
   const submerged = new THREE.InstancedMesh(submergedGeometry, submergedMaterial, 22);
   for (let index = 0; index < 22; index += 1) {
     const angle = index * 2.399 + seed * 0.37;
-    const radial = 0.22 + hash(index, seed, 43) * 0.62;
+    const radial = 0.22 + pondHash(index, seed, 43) * 0.62;
     const x = Math.cos(angle) * radiusX * radial;
     const z = Math.sin(angle) * radiusZ * radial;
     const height = Math.min(0.8, depth * 0.42);
     dummy.position.set(x, -depth + 0.08, z);
     dummy.rotation.set(0, angle, 0);
-    dummy.scale.set(0.75 + hash(index, seed, 47) * 0.55, height, 0.75 + hash(index, seed, 53) * 0.55);
+    dummy.scale.set(0.75 + pondHash(index, seed, 47) * 0.55, height, 0.75 + pondHash(index, seed, 53) * 0.55);
     dummy.updateMatrix();
     submerged.setMatrixAt(index, dummy.matrix);
   }
