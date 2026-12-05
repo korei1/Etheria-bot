@@ -11,21 +11,21 @@ export function createWorldScene(): WorldScene {
   const scene = new THREE.Scene();
 
   // Atmosphère humide et brumeuse, sans créer de géographie fictive.
-  const mistColor = new THREE.Color("#c1cbbd");
+  const mistColor = new THREE.Color("#cbd4c6");
   scene.background = mistColor;
-  scene.fog = new THREE.FogExp2(mistColor, 0.0022);
+  scene.fog = new THREE.FogExp2(mistColor, 0.00175);
 
   // Une lumière hémisphérique adoucit les zones à l'ombre, mais ne crée
   // aucune ombre concurrente. La lumière directionnelle ci-dessous est
   // l'unique source qui définit la direction de toutes les ombres portées.
-  const ambientLight = new THREE.HemisphereLight("#e8f0e5", "#65745d", 1.12);
+  const ambientLight = new THREE.HemisphereLight("#f0f5e9", "#66745a", 1.28);
   scene.add(ambientLight);
 
-  const sunLight = new THREE.DirectionalLight("#fff3dc", 2.05);
+  const sunLight = new THREE.DirectionalLight("#fff2d8", 2.25);
   sunLight.position.set(-92, 138, 76);
   sunLight.target.position.set(0, 0, 0);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(3072, 3072);
   sunLight.shadow.camera.left = -230;
   sunLight.shadow.camera.right = 230;
   sunLight.shadow.camera.top = 230;
@@ -34,7 +34,7 @@ export function createWorldScene(): WorldScene {
   sunLight.shadow.camera.far = 480;
   sunLight.shadow.bias = -0.00008;
   sunLight.shadow.normalBias = 0.025;
-  sunLight.shadow.radius = 6;
+  sunLight.shadow.radius = 5;
   sunLight.shadow.camera.updateProjectionMatrix();
   sunLight.shadow.autoUpdate = true;
   scene.add(sunLight, sunLight.target);
