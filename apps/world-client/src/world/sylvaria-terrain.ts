@@ -1046,41 +1046,57 @@ function createFallenLogs(seed: number): THREE.Group {
   return group;
 }
 
-function createGrassGeometry(): THREE.BufferGeometry {
+function createGrassGeometry(variant = 0): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
+  // Chaque profil possède une densité, une hauteur et une empreinte différentes.
+  // Les huit profils sont réutilisés par instancing, sans créer une géométrie par touffe.
+  const bladeCounts = [28, 38, 46, 56, 32, 42, 50, 60];
+  const tuftRadii = [0.105, 0.135, 0.17, 0.205, 0.115, 0.155, 0.185, 0.225];
+  const profile = variant % 8;
+  const bladeCount = bladeCounts[profile];
+  const tuftRadius = tuftRadii[profile];
+  const archetype = profile % 4;
 
-  // Touffes denses : quelques brins plus larges structurent la base,
-  // entourés de nombreuses pousses fines de tailles et d'orientations variées.
-  const bladeCount = 52;
   for (let blade = 0; blade < bladeCount; blade += 1) {
-    const fineBlade = blade >= 12;
-    const angle = (blade / bladeCount) * Math.PI * 2 +
-      (hash(blade, 733, 41) - 0.5) * (fineBlade ? 1.05 : 0.48);
-    const height = fineBlade
-      ? 0.12 + hash(blade, 733, 43) * 0.34
-      : 0.28 + hash(blade, 733, 47) * 0.48;
-    const lean = (fineBlade ? 0.045 : 0.10) + hash(blade, 733, 53) * (fineBlade ? 0.11 : 0.13);
-    const dx = Math.cos(angle);
-    const dz = Math.sin(angle);
+    const fineBlade = archetype !== 3 || hash(blade, profile, 47) > 0.22;
+    const angle = hash(blade, profile, 41) * Math.PI * 2;
+    const radialDistance = Math.sqrt(hash(blade, profile, 43)) * tuftRadius;
+    const rootX = Math.cos(angle) * radialDistance;
+    const rootZ = Math.sin(angle) * radialDistance;
+    const heightRanges = [
+      [0.075, 0.23],
+      [0.13, 0.34],
+      [0.19, 0.47],
+      [0.11, 0.42],
+    ];
+    const [minHeight, heightRange] = heightRanges[archetype];
+    const height = minHeight + hash(blade, profile, 53) * heightRange;
+    const leanBase = archetype === 1 ? 0.035 : archetype === 2 ? 0.065 : 0.09;
+    const lean = leanBase + hash(blade, profile, 59) * (archetype === 0 ? 0.12 : 0.19);
+    const curve = (hash(blade, profile, 61) - 0.5) * (archetype === 1 ? 0.025 : 0.075);
+    const dx = Math.cos(angle + (hash(blade, profile, 67) - 0.5) * 1.1);
+    const dz = Math.sin(angle + (hash(blade, profile, 67) - 0.5) * 1.1);
     const sideX = -dz;
     const sideZ = dx;
     const base = positions.length / 3;
     const widthFactor = fineBlade
-      ? 0.10 + hash(blade, 733, 59) * 0.22
-      : 0.72 + hash(blade, 733, 61) * 0.48;
+      ? 0.075 + hash(blade, profile, 71) * 0.19
+      : 0.46 + hash(blade, profile, 73) * 0.43;
     const widths = [
       0.105 * widthFactor,
       0.092 * widthFactor,
       0.066 * widthFactor,
       0.002 * widthFactor,
     ];
+
     for (let segment = 0; segment < 4; segment += 1) {
       const t = segment / 3;
-      const centerX = dx * (lean * t * t + Math.sin(t * Math.PI) * 0.03);
-      const centerZ = dz * (lean * t * t + Math.sin(t * Math.PI) * 0.03);
+      const bend = lean * t * t + Math.sin(t * Math.PI) * curve;
+      const centerX = rootX + dx * bend;
+      const centerZ = rootZ + dz * bend;
       const y = height * t;
-      const width = widths[segment];
+      const width = widths[segment] * (1 - t * 0.18);
       positions.push(
         centerX - sideX * width, y, centerZ - sideZ * width,
         centerX + sideX * width, y, centerZ + sideZ * width,
@@ -1100,7 +1116,6 @@ function createGrassGeometry(): THREE.BufferGeometry {
   geometry.computeBoundingSphere();
   return geometry;
 }
-
 function createLeafLitterGeometry(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0);
@@ -1117,16 +1132,22 @@ function createLeafLitterGeometry(): THREE.BufferGeometry {
 function createWorldGrass(seed: number): THREE.Group {
   const group = new THREE.Group();
   group.name = "Sylvaria_Continuous_Grass_Cover";
-  // Uniform random sampling keeps the distribution organic; the broad tufts overlap
-  // to hide exposed soil without creating visible rows or a tiled pattern.
+  // Répartition aléatoire sur toute la surface : les profils se mélangent
+  // sans rangées, tout en conservant la couverture dense existante.
   const count = 900000;
+  const variantCount = 8;
+  const capacityPerVariant = Math.ceil(count / variantCount * 1.12);
   const material = new THREE.MeshStandardMaterial({
     color: "#87965f",
     side: THREE.DoubleSide,
     roughness: 1,
   });
   enableSylvariaGustWind(material, 0.26);
-  const grass = new THREE.InstancedMesh(createGrassGeometry(), material, count);
+
+  const grassMeshes = Array.from({ length: variantCount }, (_, variant) =>
+    new THREE.InstancedMesh(createGrassGeometry(variant), material, capacityPerVariant),
+  );
+  const variantCounts = new Array<number>(variantCount).fill(0);
   const dummy = new THREE.Object3D();
   let placed = 0;
 
@@ -1147,6 +1168,10 @@ function createWorldGrass(seed: number): THREE.Group {
     const slope = Math.hypot(slopeX, slopeZ);
     if (slope > 0.94 || hash(index, seed, 11) > 0.997) continue;
 
+    const variant = Math.min(variantCount - 1, Math.floor(hash(index, seed, 79) * variantCount));
+    const instanceIndex = variantCounts[variant];
+    if (instanceIndex >= capacityPerVariant) continue;
+
     const open = getOpenHabitatInfluence(x, z);
     const scale = 0.72 + hash(index, seed, 13) * (0.34 + open * 0.12);
     dummy.position.set(x, groundY + 0.012, z);
@@ -1161,24 +1186,27 @@ function createWorldGrass(seed: number): THREE.Group {
       scale * (0.88 + hash(index, seed, 23) * 0.42),
     );
     dummy.updateMatrix();
-    grass.setMatrixAt(placed, dummy.matrix);
-    grass.setColorAt(placed, new THREE.Color().setHSL(
+    grassMeshes[variant].setMatrixAt(instanceIndex, dummy.matrix);
+    grassMeshes[variant].setColorAt(instanceIndex, new THREE.Color().setHSL(
       0.20 + hash(index, seed, 29) * 0.09,
       0.22 + hash(index, seed, 31) * 0.18,
       0.34 + hash(index, seed, 37) * 0.17,
     ));
+    variantCounts[variant] += 1;
     placed += 1;
   }
 
-  grass.count = placed;
-  grass.instanceMatrix.needsUpdate = true;
-  if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
-  grass.castShadow = false;
-  grass.receiveShadow = true;
-  group.add(grass);
+  for (let variant = 0; variant < variantCount; variant += 1) {
+    const grass = grassMeshes[variant];
+    grass.count = variantCounts[variant];
+    grass.instanceMatrix.needsUpdate = true;
+    if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+    grass.castShadow = false;
+    grass.receiveShadow = true;
+    group.add(grass);
+  }
   return group;
 }
-
 
 function createFlowerPetalGeometry(): THREE.BufferGeometry {
   const lengthSegments = 7;
