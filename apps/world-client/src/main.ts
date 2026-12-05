@@ -28,9 +28,10 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   2_000,
 );
-// Le personnage est prévisualisé au centre de la prairie de Sylvaria.
-const ariaPreviewX = -108;
-const ariaPreviewZ = 58;
+// Le personnage est placé près de la berge de l'étang de Sylvaria.
+// Placement du personnage sur la berge est de l'étang de Sylvaria.
+const ariaPreviewX = 22;
+const ariaPreviewZ = 3;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
 const ariaPreviewTarget = new THREE.Vector3(ariaPreviewX, ariaGroundY + 0.9, ariaPreviewZ);
 camera.position.set(ariaPreviewX + 6, ariaGroundY + 4, ariaPreviewZ + 8);
