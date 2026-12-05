@@ -261,7 +261,9 @@ function createAquaticPlants(
   const dummy = new THREE.Object3D();
   for (let index = 0; index < 18; index += 1) {
     const angle = index * 2.399 + seed * 0.13;
-    const radial = 0.18 + pondHash(index, seed, 11) * 0.48;
+    // Keep every pad comfortably inside the actual water mesh (radius 0.68),
+    // with enough clearance for the full leaf shape instead of only its centre.
+    const radial = 0.14 + pondHash(index, seed, 11) * 0.38;
     const x = Math.cos(angle) * radiusX * radial;
     const z = Math.sin(angle) * radiusZ * radial;
     const scale = 0.48 + pondHash(index, seed, 17) * 0.43;
@@ -290,7 +292,7 @@ function createAquaticPlants(
   // Reeds and rushes grow around the shallow margin, not in the pond centre.
   const reedGeometry = createReedLeafGeometry();
   const shorelineReedCount = 42;
-  const shallowWaterReedCount = 10;
+  const shallowWaterReedCount = 14;
   const totalReedCount = shorelineReedCount + shallowWaterReedCount;
   const reedClusters = new THREE.InstancedMesh(reedGeometry, reedMaterial, totalReedCount);
   const reedStemGeometry = new THREE.CylinderGeometry(0.006, 0.014, 0.82, 8, 4);
@@ -303,15 +305,18 @@ function createAquaticPlants(
     // Most clumps follow the irregular bank; a smaller number sit just inside
     // the waterline, rooted in the sloping shallows rather than floating.
     const radial = inShallowWater
-      ? 0.61 + pondHash(index, seed, 31) * 0.13
+      ? 0.49 + pondHash(index, seed, 31) * 0.10
       : 0.94 + pondHash(index, seed, 31) * 0.12;
     const x = Math.cos(angle) * radiusX * radial;
     const z = Math.sin(angle) * radiusZ * radial;
     const clusterScale = 0.82 + pondHash(index, seed, 41) * 0.58;
     const bankY = (sampleGroundHeight?.(originX + x, originZ + z) ?? bankHeight) - bankHeight;
-    const leafHeightScale = inShallowWater ? 1.75 + pondHash(index, seed, 43) * 0.28 : 1;
+    // Inner clumps are rooted well inside the water footprint. Their stems
+    // rise from the submerged basin floor and their leaves clearly emerge
+    // above the water surface.
+    const leafHeightScale = inShallowWater ? 1.9 + pondHash(index, seed, 43) * 0.32 : 1;
     const stemHeight = inShallowWater
-      ? 1.85 + pondHash(index, seed, 37) * 0.42
+      ? 2.15 + pondHash(index, seed, 37) * 0.45
       : 0.82 + pondHash(index, seed, 37) * 0.5;
 
     dummy.position.set(x, bankY + 0.025, z);
