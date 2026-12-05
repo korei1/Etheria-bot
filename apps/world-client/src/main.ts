@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createWorldScene } from "./world/world-scene";
 import { createSylvariaTerrain } from "./world/sylvaria-terrain";
+import { updateSylvariaWind } from "./world/sylvaria-wind";
 import { sylvariaProfile } from "./world/sylvaria-profile";
 import "./styles.css";
 
@@ -66,18 +67,6 @@ if (new URLSearchParams(window.location.search).has("debug")) {
   scene.add(new THREE.AxesHelper(2));
 }
 
-const windMaterials = new Set<THREE.Material>();
-scene.traverse((object) => {
-  const mesh = object as THREE.Mesh;
-  if (!mesh.isMesh || !mesh.material) return;
-  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  for (const material of materials) {
-    if (material.userData.sylvariaWindShader) windMaterials.add(material);
-    // onBeforeCompile est appelé au premier rendu : le shader est ensuite
-    // récupéré depuis userData pendant les rafales.
-  }
-});
-
 let animationFrame = 0;
 let isDisposed = false;
 
@@ -94,32 +83,17 @@ function render(): void {
   if (isDisposed) return;
   controls.update();
   const windTime = performance.now() * 0.001;
-  // Le shader des feuillages reçoit une horloge commune : les rafales
-  // surviennent par vagues courtes, séparées de périodes de calme.
-  scene.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.material) return;
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const material of materials) {
-      const windShader = material.userData.sylvariaWindShader as
-        | { uniforms: { uSylvariaWindTime?: { value: number } } }
-        | undefined;
-      if (windShader?.uniforms.uSylvariaWindTime) {
-        windShader.uniforms.uSylvariaWindTime.value = windTime;
-      }
-    }
-  });
+  updateSylvariaWind(windTime);
   if (pondWater) {
     const normalMap = pondWater.userData.normalMap as THREE.Texture | undefined;
     if (normalMap) {
-      const elapsed = performance.now() * 0.001;
-      normalMap.offset.set(elapsed * 0.0022, elapsed * 0.0015);
+      normalMap.offset.set(windTime * 0.0022, windTime * 0.0015);
     }
     const pondShader = pondWater.material.userData.pondShader as
       | { uniforms: { uPondTime?: { value: number } } }
       | undefined;
     if (pondShader?.uniforms.uPondTime) {
-      pondShader.uniforms.uPondTime.value = performance.now() * 0.001;
+      pondShader.uniforms.uPondTime.value = windTime;
     }
   }
   renderer.render(scene, camera);
