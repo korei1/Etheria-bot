@@ -201,18 +201,57 @@ function createProceduralTexture(
 
 function createGroundTexture(): THREE.CanvasTexture {
   return createProceduralTexture(
-    512,
+    1024,
     [
-      [72, 88, 59],
-      [91, 107, 66],
-      [119, 119, 76],
-      [145, 132, 91],
-      [93, 105, 68],
-      [112, 124, 84],
+      [67, 82, 54],
+      [82, 101, 61],
+      [104, 116, 69],
+      [128, 128, 81],
+      [151, 139, 99],
+      [91, 108, 70],
+      [116, 128, 86],
+      [139, 145, 101],
     ],
-    18,
+    22,
     13,
   );
+}
+
+
+function createGroundNormalTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Impossible de créer la texture de relief du sol.");
+
+  const image = context.createImageData(size, size);
+  const heightAt = (x: number, y: number): number =>
+    fbm(x * 0.035, y * 0.035, 401) * 0.52 +
+    fbm(x * 0.11, y * 0.11, 433) * 0.22 +
+    fbm(x * 0.31, y * 0.31, 467) * 0.08;
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = (heightAt(x + 1, y) - heightAt(x - 1, y)) * 3.8;
+      const dy = (heightAt(x, y + 1) - heightAt(x, y - 1)) * 3.8;
+      const normal = new THREE.Vector3(-dx, -dy, 1).normalize();
+      const offset = (y * size + x) * 4;
+      image.data[offset] = Math.round((normal.x * 0.5 + 0.5) * 255);
+      image.data[offset + 1] = Math.round((normal.y * 0.5 + 0.5) * 255);
+      image.data[offset + 2] = Math.round((normal.z * 0.5 + 0.5) * 255);
+      image.data[offset + 3] = 255;
+    }
+  }
+
+  context.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(22, 22);
+  texture.anisotropy = 16;
+  return texture;
 }
 
 function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeometry {
@@ -785,6 +824,26 @@ function createShrubGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
+
+function createMossCushionGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.IcosahedronGeometry(1, 3);
+  const position = geometry.getAttribute("position");
+  for (let index = 0; index < position.count; index += 1) {
+    const x = position.getX(index);
+    const y = position.getY(index);
+    const z = position.getZ(index);
+    const irregularity = 1 +
+      valueNoise(x * 5.2 + 11, z * 5.2 - 7, 521) * 0.12 +
+      valueNoise(x * 13, z * 13, 523) * 0.035;
+    const tuft = Math.max(0.72, 1 + valueNoise(x * 8, z * 8, 527) * 0.12);
+    position.setXYZ(index, x * irregularity, y * 0.2 * tuft, z * irregularity * 0.88);
+  }
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function addNaturalInstances(
   parent: THREE.Group,
   geometry: THREE.BufferGeometry,
@@ -1023,6 +1082,9 @@ function createForestFloor(seed: number): THREE.Group {
   const shrubTexture = createProceduralTexture(512, [
     [40, 65, 35], [57, 82, 43], [78, 99, 53], [91, 108, 61],
   ], 4, 311);
+  const mossTexture = createProceduralTexture(512, [
+    [43, 69, 38], [61, 88, 47], [82, 107, 58], [104, 121, 72],
+  ], 5, 317);
   const rockMaterial = new THREE.MeshStandardMaterial({
     color: "#c2bfb1",
     map: rockTexture,
@@ -1033,6 +1095,11 @@ function createForestFloor(seed: number): THREE.Group {
   const shrubMaterial = new THREE.MeshStandardMaterial({
     color: "#b7c49f",
     map: shrubTexture,
+    roughness: 1,
+  });
+  const mossMaterial = new THREE.MeshStandardMaterial({
+    color: "#a2b17d",
+    map: mossTexture,
     roughness: 1,
   });
   const fernMaterial = new THREE.MeshStandardMaterial({
@@ -1058,6 +1125,8 @@ function createForestFloor(seed: number): THREE.Group {
     side: THREE.DoubleSide,
     roughness: 1,
   }), 980, seed + 29, 0.65, 1.55, 0.015);
+  // Low moss cushions fill the spaces between larger forest-floor plants.
+  addNaturalInstances(floor, createMossCushionGeometry(), mossMaterial, 460, seed + 67, 0.24, 0.82, 0.035);
   addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 520, seed + 1, 0.22, 1.45, 0.2);
   addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 110, seed + 17, 1.05, 2.65, 0.38);
   addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 620, seed + 2, 0.45, 1.55, 0.62);
@@ -1237,11 +1306,14 @@ export function createSylvariaTerrain(): THREE.Group {
   }
 
   const groundTexture = createGroundTexture();
+  const groundNormalTexture = createGroundNormalTexture();
   const groundMaterial = new THREE.MeshStandardMaterial({
     map: groundTexture,
+    normalMap: groundNormalTexture,
+    normalScale: new THREE.Vector2(0.38, 0.38),
     bumpMap: groundTexture,
-    bumpScale: 0.2,
-    roughness: 1,
+    bumpScale: 0.12,
+    roughness: 0.96,
     metalness: 0,
     vertexColors: true,
   });
@@ -1293,6 +1365,9 @@ export function createSylvariaTerrain(): THREE.Group {
     const clearingMask = ellipseInfluence(worldX, worldZ, CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ);
     color.lerp(meadowGrass, meadowMask * 0.78);
     color.lerp(clearingGrass, clearingMask * 0.72);
+    // Fine soil variation breaks up broad colour bands without adding artificial patches.
+    const soilVariation = valueNoise(worldX * 0.075, worldZ * 0.075, 401) * 0.045;
+    color.offsetHSL(0, 0.025 + Math.abs(soilVariation) * 0.08, soilVariation);
     const offset = index * 3;
     terrainColors[offset] = color.r;
     terrainColors[offset + 1] = color.g;
