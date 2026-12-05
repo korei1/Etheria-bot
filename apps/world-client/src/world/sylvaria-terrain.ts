@@ -683,22 +683,24 @@ function createFernGeometry(): THREE.BufferGeometry {
 }
 
 function createIrregularRockGeometry(): THREE.BufferGeometry {
-  const geometry = new THREE.IcosahedronGeometry(1, 3);
+  // A dense, closed surface: broad fractures and small mineral irregularities
+  // are sculpted into the same mesh, never separate plates or hollow shells.
+  const geometry = new THREE.IcosahedronGeometry(1, 4);
   const position = geometry.getAttribute("position");
 
   for (let index = 0; index < position.count; index += 1) {
     const x = position.getX(index);
     const y = position.getY(index);
     const z = position.getZ(index);
-    const microDetail = valueNoise(x * 17 + 4, z * 17 - 2, 127) * 0.035;
-    const variation = 1 + valueNoise(x * 3.8 + 4, z * 3.8 - 2, 83) * 0.14 + microDetail;
-    const verticalSeed = Math.round((y + 1) * 1000);
-    const verticalVariation = 0.86 + hash(
-      Math.round((x + 1) * 1000),
-      Math.round((z + 1) * 1000),
-      verticalSeed,
-    ) * 0.18;
-    position.setXYZ(index, x * variation, y * variation * verticalVariation, z * variation);
+    const broad = valueNoise(x * 3.4 + 4, z * 3.4 - 2, 83) * 0.105;
+    const strata = Math.sin(y * 10 + x * 2.8 - z * 3.1) * 0.025;
+    const fracture = Math.sin(x * 13 + y * 7 + z * 11) *
+      Math.cos(z * 9 - y * 5) * 0.018;
+    const grain = valueNoise(x * 22 + y * 8, z * 22 - y * 6, 127) * 0.022;
+    const radius = 1 + broad + strata + fracture + grain;
+    const vertical = 0.84 + 0.08 * (1 - Math.abs(y)) +
+      Math.sin(x * 4 + z * 3) * 0.025;
+    position.setXYZ(index, x * radius, y * radius * vertical, z * radius);
   }
 
   geometry.computeVertexNormals();
@@ -806,15 +808,38 @@ function createBroadleafGroundCover(): THREE.BufferGeometry {
 }
 
 function createShrubGeometry(): THREE.BufferGeometry {
-  const geometry = new THREE.IcosahedronGeometry(1, 2);
+  // One continuous, densely tessellated crown with uneven leaf-like lobes.
+  // This keeps the silhouette organic without creating gaps between shells.
+  const geometry = new THREE.IcosahedronGeometry(1, 4);
   const position = geometry.getAttribute("position");
+  const lobes = [
+    new THREE.Vector3(0.8, 0.25, 0.3).normalize(),
+    new THREE.Vector3(-0.65, 0.42, 0.55).normalize(),
+    new THREE.Vector3(0.1, 0.72, -0.68).normalize(),
+    new THREE.Vector3(-0.35, -0.18, -0.86).normalize(),
+    new THREE.Vector3(0.55, -0.48, -0.2).normalize(),
+    new THREE.Vector3(-0.8, -0.32, 0.25).normalize(),
+  ];
 
   for (let index = 0; index < position.count; index += 1) {
-    const x = position.getX(index);
-    const y = position.getY(index);
-    const z = position.getZ(index);
-    const irregularity = 1 + Math.sin(x * 8 + z * 5) * 0.075 + valueNoise(x * 5, z * 5, 97) * 0.08;
-    position.setXYZ(index, x * irregularity, y * irregularity * 0.82, z * irregularity);
+    const direction = new THREE.Vector3(
+      position.getX(index), position.getY(index), position.getZ(index),
+    ).normalize();
+    let lobeInfluence = 0;
+    for (const center of lobes) {
+      const alignment = Math.max(0, direction.dot(center));
+      lobeInfluence = Math.max(lobeInfluence, Math.pow(alignment, 9));
+    }
+    const broad = valueNoise(direction.x * 5 + 2, direction.z * 5 - 3, 97) * 0.055;
+    const leafRelief = Math.sin(direction.x * 24 + direction.y * 17) *
+      Math.cos(direction.z * 21 - direction.y * 13) * 0.018;
+    const radius = 0.84 + lobeInfluence * 0.22 + broad + leafRelief;
+    position.setXYZ(
+      index,
+      direction.x * radius,
+      direction.y * radius * 0.78,
+      direction.z * radius,
+    );
   }
 
   geometry.computeVertexNormals();
@@ -852,6 +877,7 @@ function addNaturalInstances(
   minScale: number,
   maxScale: number,
   yOffset: number,
+  castShadow = false,
 ): void {
   const instances = new THREE.InstancedMesh(geometry, material, count);
   const dummy = new THREE.Object3D();
@@ -896,7 +922,7 @@ function addNaturalInstances(
   instances.count = placed;
   instances.instanceMatrix.needsUpdate = true;
   if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
-  instances.castShadow = false;
+  instances.castShadow = castShadow;
   instances.receiveShadow = true;
   parent.add(instances);
 }
@@ -1192,13 +1218,15 @@ function createForestFloor(seed: number): THREE.Group {
     color: "#c2bfb1",
     map: rockTexture,
     bumpMap: rockTexture,
-    bumpScale: 0.11,
-    roughness: 1,
+    bumpScale: 0.19,
+    roughness: 0.96,
   });
   const shrubMaterial = new THREE.MeshStandardMaterial({
-    color: "#b7c49f",
+    color: "#a9b98b",
     map: shrubTexture,
-    roughness: 1,
+    bumpMap: shrubTexture,
+    bumpScale: 0.075,
+    roughness: 0.98,
   });
   const mossMaterial = new THREE.MeshStandardMaterial({
     color: "#a2b17d",
@@ -1230,9 +1258,9 @@ function createForestFloor(seed: number): THREE.Group {
   }), 980, seed + 29, 0.65, 1.55, 0.015);
   // Low moss cushions fill the spaces between larger forest-floor plants.
   addNaturalInstances(floor, createMossCushionGeometry(), mossMaterial, 460, seed + 67, 0.24, 0.82, 0.035);
-  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 520, seed + 1, 0.22, 1.45, 0.2);
-  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 110, seed + 17, 1.05, 2.65, 0.38);
-  addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 620, seed + 2, 0.45, 1.55, 0.62);
+  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 520, seed + 1, 0.22, 1.45, 0.2, true);
+  addNaturalInstances(floor, createIrregularRockGeometry(), rockMaterial, 110, seed + 17, 1.05, 2.65, 0.38, true);
+  addNaturalInstances(floor, createShrubGeometry(), shrubMaterial, 620, seed + 2, 0.45, 1.55, 0.62, true);
   addNaturalInstances(floor, createFernGeometry(), fernMaterial, 760, seed + 3, 0.8, 1.95, 0.02);
   addNaturalInstances(floor, createGrassGeometry(), grassMaterial, 3200, seed + 21, 0.55, 1.55, 0.01);
 
