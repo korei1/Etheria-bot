@@ -3,7 +3,8 @@ import { createHeightfieldTerrain } from "./terrain";
 import { createSylvariaPond } from "./sylvaria-pond";
 import { enableSylvariaGustWind, registerSylvariaTreeWind } from "./sylvaria-wind";
 
-const WORLD_SIZE = 400;
+const WORLD_SIZE = 600;
+const VALLEY_FLOOR_SIZE = 400;
 const TERRAIN_SEGMENTS = 720;
 
 const POND_LAYOUT = { x: 0, z: 0, radiusX: 17, radiusZ: 13, depth: 2.8 };
@@ -121,13 +122,27 @@ function getOpenHabitatInfluence(worldX: number, worldZ: number): number {
 function sampleRelief(x: number, z: number): number {
   const worldX = x * WORLD_SIZE;
   const worldZ = z * WORLD_SIZE;
-  let height = sampleBaseRelief(x, z);
+  // Keep the already-built 400 x 400 valley floor at its original world scale.
+  let height = sampleBaseRelief(worldX / VALLEY_FLOOR_SIZE, worldZ / VALLEY_FLOOR_SIZE);
+
+  // A broken mountain belt encloses the enlarged valley on all four sides.
+  // Its two deliberate openings are distinct: a cut on the east, and a natural
+  // lower pass on the south. The east cut will be visibly blocked by rockfall.
+  const edgeDistance = Math.max(Math.abs(worldX), Math.abs(worldZ));
+  const mountainRise = THREE.MathUtils.smoothstep(edgeDistance, 188, 258);
+  const mountainNoise = fbm(worldX * 0.013 + 21, worldZ * 0.013 - 8, 521);
+  const mountainRidges = 1 - Math.abs(fbm(worldX * 0.021 - 17, worldZ * 0.021 + 13, 523));
+  const mountainMass = mountainRise * (23 + mountainNoise * 8 + mountainRidges * 10);
+  const easternCut = ellipseInfluence(worldX, worldZ, 258, -4, 48, 34);
+  const southernPass = ellipseInfluence(worldX, worldZ, 0, 258, 58, 48);
+  const mountainRemaining = THREE.MathUtils.clamp(1 - easternCut * 0.98 - southernPass * 0.99, 0, 1);
+  height += mountainMass * mountainRemaining;
 
   // The meadow and clearing follow the terrain, with only a slight softening of relief.
   const meadow = ellipseInfluence(worldX, worldZ, MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ);
   const clearing = ellipseInfluence(worldX, worldZ, CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ);
-  const meadowBase = sampleBaseRelief(MEADOW_LAYOUT.x / WORLD_SIZE, MEADOW_LAYOUT.z / WORLD_SIZE);
-  const clearingBase = sampleBaseRelief(CLEARING_LAYOUT.x / WORLD_SIZE, CLEARING_LAYOUT.z / WORLD_SIZE);
+  const meadowBase = sampleBaseRelief(MEADOW_LAYOUT.x / VALLEY_FLOOR_SIZE, MEADOW_LAYOUT.z / VALLEY_FLOOR_SIZE);
+  const clearingBase = sampleBaseRelief(CLEARING_LAYOUT.x / VALLEY_FLOOR_SIZE, CLEARING_LAYOUT.z / VALLEY_FLOOR_SIZE);
   height = THREE.MathUtils.lerp(height, meadowBase, meadow * 0.16);
   height = THREE.MathUtils.lerp(height, clearingBase, clearing * 0.12);
 
@@ -1762,6 +1777,39 @@ function createOpenHabitat(
   return habitat;
 }
 
+function createEasternRockfall(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "Sylvaria_Eastern_Pass_Rockfall";
+  const geometry = createIrregularRockGeometry();
+  const material = new THREE.MeshStandardMaterial({
+    color: "#77796f",
+    roughness: 0.98,
+    metalness: 0,
+  });
+  // Several interlocking fallen blocks close the excavated eastern passage.
+  // Their positions deliberately span the full width of the cut.
+  const blocks = [
+    { x: 247, z: -19, sx: 8.5, sy: 5.2, sz: 8.0, ry: 0.35 },
+    { x: 253, z: -8, sx: 7.2, sy: 6.4, sz: 8.8, ry: 1.1 },
+    { x: 242, z: 2, sx: 9.0, sy: 5.8, sz: 7.4, ry: 2.0 },
+    { x: 252, z: 13, sx: 8.2, sy: 5.5, sz: 8.6, ry: 0.7 },
+    { x: 239, z: 20, sx: 6.8, sy: 4.7, sz: 7.2, ry: 1.8 },
+    { x: 258, z: 1, sx: 5.5, sy: 4.2, sz: 6.2, ry: 2.5 },
+    { x: 246, z: -1, sx: 5.8, sy: 3.8, sz: 5.6, ry: 0.2 },
+  ];
+  for (const block of blocks) {
+    const rock = new THREE.Mesh(geometry, material);
+    const ground = sampleRelief(block.x / WORLD_SIZE, block.z / WORLD_SIZE);
+    rock.position.set(block.x, ground + block.sy * 0.42, block.z);
+    rock.rotation.set(0.08 * Math.sin(block.ry), block.ry, 0.06 * Math.cos(block.ry));
+    rock.scale.set(block.sx, block.sy, block.sz);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    group.add(rock);
+  }
+  return group;
+}
+
 export function createSylvariaTerrain(): THREE.Group {
   const group = new THREE.Group();
   group.name = "Sylvaria_Environment_Base";
@@ -1848,6 +1896,7 @@ export function createSylvariaTerrain(): THREE.Group {
 
   terrainGeometry.setAttribute("color", new THREE.BufferAttribute(terrainColors, 3));
   group.add(terrain);
+  group.add(createEasternRockfall());
   group.add(createWorldGrass(733));
   group.add(createForest(307));
   group.add(createForestFloor(619));
