@@ -453,7 +453,7 @@ function createTree(
 ): THREE.Group {
   const tree = new THREE.Group();
   const archetype = Math.abs(Math.floor(seed)) % 6;
-  // Broadleaf silhouettes: oak (0), birch (1), willow (2), giant old tree (3).
+  // Broadleaf silhouettes: oak, birch, willow, old tree, beech and maple.
   const trunkHeight = height * (conifer ? 0.76 : archetype === 1 ? 0.72 : archetype === 2 ? 0.54 : archetype === 3 ? 0.66 : archetype === 4 ? 0.62 : archetype === 5 ? 0.64 : 0.58);
   const baseRadius = height * (archetype === 3 ? 0.085 : archetype === 1 ? 0.032 : archetype === 2 ? 0.047 : archetype === 4 ? 0.05 : archetype === 5 ? 0.061 : 0.058);
   const topRadius = height * (conifer ? 0.012 : archetype === 3 ? 0.028 : archetype === 1 ? 0.014 : archetype === 4 ? 0.017 : 0.019);
@@ -644,6 +644,13 @@ function createForest(seed: number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: "#c5c99f", map: foliageTexture, roughness: 0.98 }),
   ];
   for (const material of leafMaterials) enableSylvariaGustWind(material, 0.14);
+  const coniferMaterials = [
+    new THREE.MeshStandardMaterial({ color: "#456b4b", map: foliageTexture, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: "#365b43", map: foliageTexture, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: "#58734b", map: foliageTexture, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: "#294c3a", map: foliageTexture, roughness: 1 }),
+  ];
+  for (const material of coniferMaterials) enableSylvariaGustWind(material, 0.10);
   const trunkMaterial = new THREE.MeshStandardMaterial({
     color: "#c6b09a",
     map: barkTexture,
@@ -693,7 +700,7 @@ function createForest(seed: number): THREE.Group {
         treeSeed,
         height,
         conifer,
-        leafMaterials[materialIndex],
+        conifer ? coniferMaterials[materialIndex] : leafMaterials[materialIndex],
         trunkMaterial,
       );
       tree.position.set(worldX, groundY - 0.15, worldZ);
