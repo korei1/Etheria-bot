@@ -998,7 +998,7 @@ function createLeafLitterGeometry(): THREE.BufferGeometry {
 function createWorldGrass(seed: number): THREE.Group {
   const group = new THREE.Group();
   group.name = "Sylvaria_Continuous_Grass_Cover";
-  const count = 14000;
+  const count = 45000;
   const material = new THREE.MeshStandardMaterial({
     color: "#87965f",
     side: THREE.DoubleSide,
@@ -1023,10 +1023,10 @@ function createWorldGrass(seed: number): THREE.Group {
     const slopeX = (sampleRelief(nx + 0.004, nz) - groundY) / 1.6;
     const slopeZ = (sampleRelief(nx, nz + 0.004) - groundY) / 1.6;
     const slope = Math.hypot(slopeX, slopeZ);
-    if (slope > 0.72 || hash(index, seed, 11) > 0.88) continue;
+    if (slope > 0.72 || hash(index, seed, 11) > 0.94) continue;
 
     const open = getOpenHabitatInfluence(x, z);
-    const scale = 0.62 + hash(index, seed, 13) * (0.72 + open * 0.42);
+    const scale = 0.92 + hash(index, seed, 13) * (0.88 + open * 0.48);
     dummy.position.set(x, groundY + 0.012, z);
     dummy.rotation.set(
       Math.atan(slopeZ) * 0.55,
