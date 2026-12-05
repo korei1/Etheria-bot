@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createHeightfieldTerrain } from "./terrain";
 
 const WORLD_SIZE = 320;
-const TERRAIN_SEGMENTS = 320;
+const TERRAIN_SEGMENTS = 240;
 
 function hash(x: number, z: number, seed: number): number {
   // Integer mixing avoids millions of expensive sine calls during world generation.
@@ -40,7 +40,7 @@ function fbm(x: number, z: number, seed: number): number {
   let frequency = 1;
   let normalizer = 0;
 
-  for (let octave = 0; octave < 4; octave += 1) {
+  for (let octave = 0; octave < 3; octave += 1) {
     total += valueNoise(x * frequency, z * frequency, seed + octave * 19) * amplitude;
     normalizer += amplitude;
     amplitude *= 0.5;
@@ -340,7 +340,7 @@ function createTree(
 
   // The main roots begin inside the root flare, then widen and settle into the soil.
   if (!conifer) {
-    const rootCount = 5 + Math.floor(hash(seed, 7, 31) * 4);
+    const rootCount = 3 + Math.floor(hash(seed, 7, 31) * 3);
     for (let i = 0; i < rootCount; i += 1) {
       const angle = (i / rootCount) * Math.PI * 2 + hash(i, seed, 37) * 0.48;
       const dx = Math.cos(angle);
@@ -356,7 +356,7 @@ function createTree(
     }
   }
 
-  const branchCount = conifer ? 0 : (archetype === 1 ? 5 : 6 + Math.floor(hash(seed, 13, 53) * 3));
+  const branchCount = conifer ? 0 : (archetype === 1 ? 4 : 4 + Math.floor(hash(seed, 13, 53) * 2));
   for (let i = 0; i < branchCount; i += 1) {
     const angle = (i / branchCount) * Math.PI * 2 + hash(i, seed, 59) * 0.72;
     const startY = trunkHeight * (0.46 + hash(i, seed, 61) * (archetype === 1 ? 0.43 : 0.38));
@@ -371,14 +371,14 @@ function createTree(
     woodyParts.push(createTaperedTube(branchCurve, 12, 7, height * 0.019, height * 0.0028));
 
     // Fine twigs grow out of the parent branch instead of floating beside it.
-    for (let fork = 0; fork < 2; fork += 1) {
-      const t = 0.48 + fork * 0.22;
+    for (let fork = 0; fork < 1; fork += 1) {
+      const t = 0.58;
       const forkStart = branchCurve.getPointAt(t);
-      const forkAngle = angle + (fork === 0 ? -0.72 : 0.72);
+      const forkAngle = angle + (hash(i, seed, 73) > 0.5 ? -0.68 : 0.68);
       const forkEnd = forkStart.clone().add(new THREE.Vector3(
-        Math.cos(forkAngle) * length * 0.34,
-        length * (0.17 + fork * 0.045),
-        Math.sin(forkAngle) * length * 0.34,
+        Math.cos(forkAngle) * length * 0.32,
+        length * 0.2,
+        Math.sin(forkAngle) * length * 0.32,
       ));
       const forkCurve = new THREE.CatmullRomCurve3([
         forkStart,
@@ -473,7 +473,7 @@ function createForest(seed: number): THREE.Group {
     roughness: 1,
   });
 
-  const spacing = 10.5;
+  const spacing = 13.5;
   let treeIndex = 0;
 
   for (let z = -WORLD_SIZE / 2 + 5; z < WORLD_SIZE / 2 - 5; z += spacing) {
@@ -489,7 +489,7 @@ function createForest(seed: number): THREE.Group {
       const slopeZ = sampleRelief(normalizedX, normalizedZ + 0.006) - groundY;
       const slope = Math.hypot(slopeX, slopeZ);
 
-      if (hash(treeIndex, seed, 13) > 0.74 || slope > 0.42) {
+      if (hash(treeIndex, seed, 13) > 0.76 || slope > 0.42) {
         treeIndex += 1;
         continue;
       }
