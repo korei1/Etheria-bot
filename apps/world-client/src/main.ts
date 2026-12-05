@@ -42,22 +42,12 @@ renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-// Une capture cubique fournit les reflets du paysage sans le rendu planar
-// de l'ancien Water, qui produisait une séparation artificielle de la surface.
-const pondReflectionTarget = new THREE.WebGLCubeRenderTarget(512, {
-  generateMipmaps: true,
-  minFilter: THREE.LinearMipmapLinearFilter,
-  type: THREE.HalfFloatType,
-});
-const pondReflectionCamera = new THREE.CubeCamera(0.1, 220, pondReflectionTarget);
-scene.add(pondReflectionCamera);
+// La surface conserve ses reflets spéculaires sans capture cubique en
+// temps réel, trop coûteuse et responsable de saccades régulières.
 if (pondWater?.material instanceof THREE.MeshPhysicalMaterial) {
-  pondWater.material.envMap = pondReflectionTarget.texture;
-  pondWater.material.envMapIntensity = 0.95;
-  pondWater.material.needsUpdate = true;
+  pondWater.material.envMap = null;
+  pondWater.material.envMapIntensity = 0.35;
 }
-const pondReflectionPosition = new THREE.Vector3();
-let pondReflectionFrame = 0;
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -95,27 +85,13 @@ function render(): void {
     const normalMap = pondWater.userData.normalMap as THREE.Texture | undefined;
     if (normalMap) {
       const elapsed = performance.now() * 0.001;
-      normalMap.offset.set(elapsed * 0.012, elapsed * 0.008);
+      normalMap.offset.set(elapsed * 0.0022, elapsed * 0.0015);
     }
     const pondShader = pondWater.material.userData.pondShader as
       | { uniforms: { uPondTime?: { value: number } } }
       | undefined;
     if (pondShader?.uniforms.uPondTime) {
       pondShader.uniforms.uPondTime.value = performance.now() * 0.001;
-    }
-    // Rafraîchissement régulier des reflets, en masquant temporairement l'eau
-    // pour éviter qu'elle ne se reflète elle-même.
-    pondReflectionFrame += 1;
-    if (pondReflectionFrame % 3 === 0) {
-      pondWater.getWorldPosition(pondReflectionPosition);
-      pondReflectionCamera.position.copy(pondReflectionPosition);
-      pondReflectionCamera.position.y += 0.12;
-      pondWater.visible = false;
-      try {
-        pondReflectionCamera.update(renderer, scene);
-      } finally {
-        pondWater.visible = true;
-      }
     }
   }
   renderer.render(scene, camera);
