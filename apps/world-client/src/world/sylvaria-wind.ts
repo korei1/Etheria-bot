@@ -33,7 +33,8 @@ export function enableSylvariaGustWind(
       float quietSway = 0.10 + 0.90 * gustShape;
 
       // Le mouvement augmente vers les extrémités, avec un léger retard le long des tiges.
-      float heightMask = pow(clamp(position.y * 0.72 + 0.40, 0.0, 1.0), 1.15);
+      // Ancrage strict au pied des brins : aucune translation du sol ou des racines.
+      float heightMask = smoothstep(0.015, 0.68, position.y);
       float localWave = sin(windPhase - position.y * 1.7 + windWorldPosition.x * 0.025);
       float bend = ${strength.toFixed(4)} * heightMask * quietSway;
       vec2 windDirection = normalize(vec2(0.83, 0.56) + vec2(localWave * 0.10, -localWave * 0.08));
