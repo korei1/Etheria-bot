@@ -26,7 +26,10 @@ const ariaPreviewX = 18.7;
 const ariaPreviewZ = 0;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
 const ariaPreviewTarget = new THREE.Vector3(ariaPreviewX, ariaGroundY + 0.9, ariaPreviewZ);
-camera.position.set(ariaPreviewX + 4, ariaGroundY + 2.8, ariaPreviewZ + 5.5);
+
+// Vue plongeante : la caméra reste au-dessus du personnage, avec une légère
+// inclinaison pour conserver la profondeur du relief et permettre le déplacement.
+camera.position.set(ariaPreviewX, ariaGroundY + 19, ariaPreviewZ + 8);
 camera.lookAt(ariaPreviewTarget);
 
 const renderer = new THREE.WebGLRenderer({
