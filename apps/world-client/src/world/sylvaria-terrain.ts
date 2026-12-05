@@ -1050,24 +1050,24 @@ function createGrassGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
 
-  // Mélange de brins adultes et de jeunes pousses fines pour casser
-  // l'effet de touffes toutes identiques sans créer de motif régulier.
-  const bladeCount = 16;
+  // Touffes denses : quelques brins plus larges structurent la base,
+  // entourés de nombreuses pousses fines de tailles et d'orientations variées.
+  const bladeCount = 52;
   for (let blade = 0; blade < bladeCount; blade += 1) {
-    const fineBlade = blade >= 10;
+    const fineBlade = blade >= 12;
     const angle = (blade / bladeCount) * Math.PI * 2 +
-      (hash(blade, 733, 41) - 0.5) * 0.48;
+      (hash(blade, 733, 41) - 0.5) * (fineBlade ? 1.05 : 0.48);
     const height = fineBlade
-      ? 0.18 + hash(blade, 733, 43) * 0.30
+      ? 0.12 + hash(blade, 733, 43) * 0.34
       : 0.28 + hash(blade, 733, 47) * 0.48;
-    const lean = (fineBlade ? 0.07 : 0.10) + hash(blade, 733, 53) * 0.13;
+    const lean = (fineBlade ? 0.045 : 0.10) + hash(blade, 733, 53) * (fineBlade ? 0.11 : 0.13);
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     const sideX = -dz;
     const sideZ = dx;
     const base = positions.length / 3;
     const widthFactor = fineBlade
-      ? 0.22 + hash(blade, 733, 59) * 0.18
+      ? 0.10 + hash(blade, 733, 59) * 0.22
       : 0.72 + hash(blade, 733, 61) * 0.48;
     const widths = [
       0.105 * widthFactor,
