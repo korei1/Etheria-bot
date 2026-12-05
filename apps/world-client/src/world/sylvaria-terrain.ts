@@ -1318,6 +1318,7 @@ export function createSylvariaTerrain(): THREE.Group {
     radiusX: POND_LAYOUT.radiusX,
     radiusZ: POND_LAYOUT.radiusZ,
     depth: POND_LAYOUT.depth,
+    sampleGroundHeight: (worldX, worldZ) => sampleBaseRelief(worldX / WORLD_SIZE, worldZ / WORLD_SIZE),
     seed: 127,
   }));
 
