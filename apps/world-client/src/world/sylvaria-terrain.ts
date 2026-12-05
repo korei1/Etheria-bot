@@ -627,7 +627,7 @@ function createForest(seed: number): THREE.Group {
     new THREE.MeshStandardMaterial({ color: "#829f70", map: foliageTexture, roughness: 0.99 }),
     new THREE.MeshStandardMaterial({ color: "#c5c99f", map: foliageTexture, roughness: 0.98 }),
   ];
-  for (const material of leafMaterials) enableSylvariaGustWind(material, 0.24);
+  for (const material of leafMaterials) enableSylvariaGustWind(material, 0.58);
   const trunkMaterial = new THREE.MeshStandardMaterial({
     color: "#c6b09a",
     map: barkTexture,
@@ -764,8 +764,8 @@ function createBerryPlants(seed: number): THREE.Group {
     roughness: 0.72,
     metalness: 0,
   });
-  enableSylvariaGustWind(berryMaterial, 0.045);
-  enableSylvariaGustWind(leafMaterial, 0.075);
+  enableSylvariaGustWind(berryMaterial, 0.18);
+  enableSylvariaGustWind(leafMaterial, 0.30);
   const bushGeometry = createShrubGeometry(Math.abs(Math.floor(seed)) % 4);
   const berriesGeometry = new THREE.SphereGeometry(0.095, 10, 8);
   const bushes = new THREE.InstancedMesh(bushGeometry, leafMaterial, 190);
@@ -1081,7 +1081,7 @@ function createWorldGrass(seed: number): THREE.Group {
     side: THREE.DoubleSide,
     roughness: 1,
   });
-  enableSylvariaGustWind(material, 0.09);
+  enableSylvariaGustWind(material, 0.26);
   const grass = new THREE.InstancedMesh(createGrassGeometry(), material, count);
   const dummy = new THREE.Object3D();
   let placed = 0;
@@ -1174,13 +1174,13 @@ function createWildflowers(seed: number): THREE.Group {
   const group = new THREE.Group();
   group.name = "Sylvaria_Wildflowers";
   const stemMaterial = new THREE.MeshStandardMaterial({ color: "#526c3f", roughness: 1 });
-  enableSylvariaGustWind(stemMaterial, 0.055);
+  enableSylvariaGustWind(stemMaterial, 0.10);
   const petalMaterial = new THREE.MeshStandardMaterial({
     color: "#eee6d0",
     roughness: 0.86,
     side: THREE.DoubleSide,
   });
-  enableSylvariaGustWind(petalMaterial, 0.075);
+  enableSylvariaGustWind(petalMaterial, 0.045);
   const centerMaterial = new THREE.MeshStandardMaterial({ color: "#d5b45e", roughness: 0.9 });
   const stemGeometry = new THREE.CylinderGeometry(0.009, 0.014, 0.24, 5);
   const petalGeometry = createFlowerPetalGeometry();
@@ -1282,7 +1282,7 @@ function createForestFloor(seed: number): THREE.Group {
     bumpScale: 0.075,
     roughness: 0.98,
   });
-  enableSylvariaGustWind(shrubMaterial, 0.085);
+  enableSylvariaGustWind(shrubMaterial, 0.28);
   const mossMaterial = new THREE.MeshStandardMaterial({
     color: "#a2b17d",
     map: mossTexture,
@@ -1293,7 +1293,7 @@ function createForestFloor(seed: number): THREE.Group {
     side: THREE.DoubleSide,
     roughness: 0.94,
   });
-  enableSylvariaGustWind(fernMaterial, 0.13);
+  enableSylvariaGustWind(fernMaterial, 0.32);
   const mushroomStem = new THREE.MeshStandardMaterial({ color: "#c5b99d", roughness: 1 });
   const mushroomCap = new THREE.MeshStandardMaterial({ color: "#80664e", roughness: 0.95 });
   const grassMaterial = new THREE.MeshStandardMaterial({
@@ -1301,7 +1301,7 @@ function createForestFloor(seed: number): THREE.Group {
     side: THREE.DoubleSide,
     roughness: 1,
   });
-  enableSylvariaGustWind(grassMaterial, 0.095);
+  enableSylvariaGustWind(grassMaterial, 0.26);
   const leafMaterials = [
     new THREE.MeshStandardMaterial({ color: "#786b4c", side: THREE.DoubleSide, roughness: 1 }),
     new THREE.MeshStandardMaterial({ color: "#5e6946", side: THREE.DoubleSide, roughness: 1 }),
@@ -1411,7 +1411,7 @@ function createOpenHabitat(
     side: THREE.DoubleSide,
     roughness: 1,
   });
-  enableSylvariaGustWind(grassMaterial, 0.09);
+  enableSylvariaGustWind(grassMaterial, 0.26);
   const grass = new THREE.InstancedMesh(createGrassGeometry(), grassMaterial, grassCount);
   const dummy = new THREE.Object3D();
   let placedGrass = 0;
@@ -1441,9 +1441,9 @@ function createOpenHabitat(
   habitat.add(grass);
 
   const stemMaterial = new THREE.MeshStandardMaterial({ color: "#637b48", roughness: 1 });
-  enableSylvariaGustWind(stemMaterial, 0.055);
+  enableSylvariaGustWind(stemMaterial, 0.10);
   const petalMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
-  enableSylvariaGustWind(petalMaterial, 0.075);
+  enableSylvariaGustWind(petalMaterial, 0.045);
   const centerMaterial = new THREE.MeshStandardMaterial({ color: "#d5b45e", roughness: 0.9 });
   const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.008, 0.012, 0.22, 5), stemMaterial, flowerCount);
   const petals = new THREE.InstancedMesh(createFlowerPetalGeometry(), petalMaterial, flowerCount * 5);
