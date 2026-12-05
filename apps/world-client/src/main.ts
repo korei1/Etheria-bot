@@ -33,7 +33,7 @@ const ariaPreviewX = -108;
 const ariaPreviewZ = 58;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
 const ariaPreviewTarget = new THREE.Vector3(ariaPreviewX, ariaGroundY + 0.9, ariaPreviewZ);
-camera.position.set(ariaPreviewX + 12, ariaGroundY + 8, ariaPreviewZ + 15);
+camera.position.set(ariaPreviewX + 6, ariaGroundY + 4, ariaPreviewZ + 8);
 camera.lookAt(ariaPreviewTarget);
 
 const renderer = new THREE.WebGLRenderer({
@@ -84,7 +84,9 @@ void loadAriaCharacter()
     model.position.set(ariaPreviewX, ariaGroundY, ariaPreviewZ);
     scene.add(model);
     ariaMixer = mixer;
-    status.textContent = animationWarning\n      ? `${sylvariaProfile.displayName} · personnage chargé · ${animationWarning}`\n      : `${sylvariaProfile.displayName} · personnage chargé · idle et marche prêts.`;
+    status.textContent = animationWarning
+      ? `${sylvariaProfile.displayName} · personnage chargé · ${animationWarning}`
+      : `${sylvariaProfile.displayName} · personnage chargé · idle et marche prêts.`;
   })
   .catch((error: unknown) => {
     console.error("Impossible de charger Aria :", error);
