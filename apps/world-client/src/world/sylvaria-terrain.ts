@@ -181,7 +181,7 @@ function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeome
 
   const positions: number[] = [];
   const indices: number[] = [];
-  const leafCount = 160;
+  const leafCount = 260;
   const longitudinalSteps = 6;
   const widthSteps = 2;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
@@ -201,8 +201,8 @@ function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeome
     const direction = tangent.clone().multiplyScalar(Math.cos(twist))
       .addScaledVector(side, Math.sin(twist)).normalize();
     const widthAxis = new THREE.Vector3().crossVectors(normal, direction).normalize();
-    const length = 0.32 + hash(leaf, seed, 157) * 0.17;
-    const width = 0.072 + hash(leaf, seed, 163) * 0.036;
+    const length = 0.34 + hash(leaf, seed, 157) * 0.17;
+    const width = 0.082 + hash(leaf, seed, 163) * 0.042;
     const base = positions.length / 3;
 
     for (let step = 0; step <= longitudinalSteps; step += 1) {
