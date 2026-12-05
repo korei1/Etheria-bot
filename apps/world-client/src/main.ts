@@ -66,6 +66,18 @@ if (new URLSearchParams(window.location.search).has("debug")) {
   scene.add(new THREE.AxesHelper(2));
 }
 
+const windMaterials = new Set<THREE.Material>();
+scene.traverse((object) => {
+  const mesh = object as THREE.Mesh;
+  if (!mesh.isMesh || !mesh.material) return;
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const material of materials) {
+    if (material.userData.sylvariaWindShader) windMaterials.add(material);
+    // onBeforeCompile est appelé au premier rendu : le shader est ensuite
+    // récupéré depuis userData pendant les rafales.
+  }
+});
+
 let animationFrame = 0;
 let isDisposed = false;
 
@@ -81,6 +93,22 @@ function resize(): void {
 function render(): void {
   if (isDisposed) return;
   controls.update();
+  const windTime = performance.now() * 0.001;
+  // Le shader des feuillages reçoit une horloge commune : les rafales
+  // surviennent par vagues courtes, séparées de périodes de calme.
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      const windShader = material.userData.sylvariaWindShader as
+        | { uniforms: { uSylvariaWindTime?: { value: number } } }
+        | undefined;
+      if (windShader?.uniforms.uSylvariaWindTime) {
+        windShader.uniforms.uSylvariaWindTime.value = windTime;
+      }
+    }
+  });
   if (pondWater) {
     const normalMap = pondWater.userData.normalMap as THREE.Texture | undefined;
     if (normalMap) {
