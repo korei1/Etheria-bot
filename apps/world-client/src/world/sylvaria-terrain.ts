@@ -5,7 +5,7 @@ import { createSylvariaPond } from "./sylvaria-pond";
 const WORLD_SIZE = 400;
 const TERRAIN_SEGMENTS = 720;
 
-const POND_LAYOUT = { x: 0, z: 0, radiusX: 17, radiusZ: 13, depth: 1.55 };
+const POND_LAYOUT = { x: 0, z: 0, radiusX: 17, radiusZ: 13, depth: 2.8 };
 const MEADOW_LAYOUT = { x: -108, z: 58, radiusX: 52, radiusZ: 37 };
 const CLEARING_LAYOUT = { x: 104, z: -72, radiusX: 39, radiusZ: 30 };
 
@@ -139,9 +139,13 @@ function sampleRelief(x: number, z: number): number {
       (worldX / POND_LAYOUT.radiusX) ** 2 +
       (worldZ / POND_LAYOUT.radiusZ) ** 2,
     ) / shorelineRadius;
-  const basinProgress = THREE.MathUtils.clamp((pondDistance - 0.24) / 0.82, 0, 1);
+  const basinProgress = THREE.MathUtils.clamp((pondDistance - 0.28) / 0.70, 0, 1);
   const basin = 1 - basinProgress * basinProgress * (3 - 2 * basinProgress);
   height -= POND_LAYOUT.depth * basin;
+  // Rebord naturel légèrement surélevé : la cuvette retient l'eau au lieu
+  // de se fondre trop tôt dans le terrain environnant.
+  const bankLip = Math.exp(-Math.pow((pondDistance - 1.015) / 0.07, 2)) * 0.14;
+  height += bankLip;
   return height;
 }
 
