@@ -94,8 +94,14 @@ function render(): void {
   if (pondWater) {
     const normalMap = pondWater.userData.normalMap as THREE.Texture | undefined;
     if (normalMap) {
-      const elapsed = performance.now() * 0.000008;
-      normalMap.offset.set(elapsed, elapsed * 0.63);
+      const elapsed = performance.now() * 0.001;
+      normalMap.offset.set(elapsed * 0.012, elapsed * 0.008);
+    }
+    const pondShader = pondWater.material.userData.pondShader as
+      | { uniforms: { uPondTime?: { value: number } } }
+      | undefined;
+    if (pondShader?.uniforms.uPondTime) {
+      pondShader.uniforms.uPondTime.value = performance.now() * 0.001;
     }
     // Rafraîchissement régulier des reflets, en masquant temporairement l'eau
     // pour éviter qu'elle ne se reflète elle-même.
