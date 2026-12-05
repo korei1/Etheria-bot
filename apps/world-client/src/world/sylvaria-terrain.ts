@@ -272,9 +272,9 @@ function createCanopyGeometry(seed: number, conifer: boolean, coniferVariant = 0
     const radialSegments = 64;
     const verticalSegments = 32;
     const type = coniferVariant % 4;
-    const taper = [0.78, 1.14, 0.62, 0.96][type];
-    const branchStrength = [0.075, 0.048, 0.105, 0.058][type];
-    const tierFrequency = [7, 9, 5, 8][type];
+    const taper = [0.78, 1.34, 0.62, 1.02][type];
+    const branchStrength = [0.075, 0.078, 0.105, 0.066][type];
+    const tierFrequency = [7, 11, 5, 8][type];
     const positions: number[] = [];
     const indices: number[] = [];
 
@@ -289,8 +289,8 @@ function createCanopyGeometry(seed: number, conifer: boolean, coniferVariant = 0
           Math.sin(angle * 17 - seed * 0.11 + t * 2.8) * branchStrength * 0.38;
         const tierBreak = Math.pow(
           Math.max(0, Math.sin(t * Math.PI * tierFrequency + seed * 0.08)),
-          type === 2 ? 3 : 5,
-        ) * (type === 2 ? 0.12 : 0.065);
+          type === 2 ? 3 : type === 1 ? 7 : 5,
+        ) * (type === 2 ? 0.12 : type === 1 ? 0.105 : 0.065);
         const asymmetry = Math.sin(angle * 2 + seed * 0.13) * 0.035 +
           Math.cos(angle * 5 - seed * 0.09) * 0.018;
         const radius = Math.max(0.012, mainProfile * (0.91 + branchWave + tierBreak + asymmetry));
@@ -452,11 +452,11 @@ function createTree(
   trunkMaterial: THREE.MeshStandardMaterial,
 ): THREE.Group {
   const tree = new THREE.Group();
-  const archetype = Math.abs(Math.floor(seed)) % 4;
+  const archetype = Math.abs(Math.floor(seed)) % 6;
   // Broadleaf silhouettes: oak (0), birch (1), willow (2), giant old tree (3).
-  const trunkHeight = height * (conifer ? 0.76 : archetype === 1 ? 0.72 : archetype === 2 ? 0.54 : archetype === 3 ? 0.66 : 0.58);
-  const baseRadius = height * (archetype === 3 ? 0.085 : archetype === 1 ? 0.032 : archetype === 2 ? 0.047 : 0.058);
-  const topRadius = height * (conifer ? 0.012 : archetype === 3 ? 0.028 : archetype === 1 ? 0.014 : 0.019);
+  const trunkHeight = height * (conifer ? 0.76 : archetype === 1 ? 0.72 : archetype === 2 ? 0.54 : archetype === 3 ? 0.66 : archetype === 4 ? 0.62 : archetype === 5 ? 0.64 : 0.58);
+  const baseRadius = height * (archetype === 3 ? 0.085 : archetype === 1 ? 0.032 : archetype === 2 ? 0.047 : archetype === 4 ? 0.05 : archetype === 5 ? 0.061 : 0.058);
+  const topRadius = height * (conifer ? 0.012 : archetype === 3 ? 0.028 : archetype === 1 ? 0.014 : archetype === 4 ? 0.017 : 0.019);
   const treeTrunkMaterial = trunkMaterial.clone();
   if (!conifer && archetype === 1) treeTrunkMaterial.color.set("#d8d2bd");
   if (!conifer && archetype === 2) treeTrunkMaterial.color.set("#74604a");
@@ -495,7 +495,7 @@ function createTree(
     }
   }
 
-  const branchCount = conifer ? 0 : (archetype === 1 ? 4 : 4 + Math.floor(hash(seed, 13, 53) * 2));
+  const branchCount = conifer ? 0 : (archetype === 1 ? 4 : archetype === 4 ? 5 + Math.floor(hash(seed, 13, 53) * 2) : archetype === 5 ? 6 + Math.floor(hash(seed, 13, 53) * 2) : 4 + Math.floor(hash(seed, 13, 53) * 2));
   for (let i = 0; i < branchCount; i += 1) {
     const angle = (i / branchCount) * Math.PI * 2 + hash(i, seed, 59) * 0.72;
     const startY = trunkHeight * (0.46 + hash(i, seed, 61) * (archetype === 1 ? 0.43 : 0.38));
@@ -549,9 +549,9 @@ function createTree(
 
   if (conifer) {
     // La densité, l'espacement et l'ouverture des étages changent selon le conifère.
-    const tierCounts = [5, 6, 3, 4];
-    const spreads = [0.39, 0.31, 0.47, 0.29];
-    const tierHeights = [0.19, 0.18, 0.145, 0.22];
+    const tierCounts = [5, 9, 3, 5];
+    const spreads = [0.39, 0.36, 0.47, 0.31];
+    const tierHeights = [0.19, 0.16, 0.145, 0.21];
     const tiers = tierCounts[coniferVariant];
     for (let tier = 0; tier < tiers; tier += 1) {
       const t = tier / Math.max(1, tiers - 1);
@@ -588,6 +588,22 @@ function createTree(
       );
     }
     addCrown(0, trunkHeight + height * 0.16, 0, height * 0.29, height * 0.34, height * 0.29, seed * 0.13);
+  } else if (archetype === 4) {
+    // Beech: a dense, rounded crown with overlapping foliage masses.
+    for (let lobe = 0; lobe < 7; lobe += 1) {
+      const angle = (lobe / 7) * Math.PI * 2 + hash(lobe, seed, 181) * 0.38;
+      const radius = height * (0.34 + hash(lobe, seed, 183) * 0.09);
+      addCrown(Math.cos(angle) * radius, trunkHeight + height * (0.18 + hash(lobe, seed, 187) * 0.10), Math.sin(angle) * radius, height * 0.34, height * 0.34, height * 0.34, angle);
+    }
+    addCrown(0, trunkHeight + height * 0.31, 0, height * 0.38, height * 0.31, height * 0.38, seed * 0.13);
+  } else if (archetype === 5) {
+    // Maple: an irregular, wide crown with distinct lobes and a spreading silhouette.
+    for (let lobe = 0; lobe < 7; lobe += 1) {
+      const angle = (lobe / 7) * Math.PI * 2 + hash(lobe, seed, 191) * 0.62;
+      const radius = height * (0.39 + hash(lobe, seed, 193) * 0.15);
+      addCrown(Math.cos(angle) * radius, trunkHeight + height * (0.13 + hash(lobe, seed, 197) * 0.16), Math.sin(angle) * radius, height * (0.30 + hash(lobe, seed, 199) * 0.07), height * (0.28 + hash(lobe, seed, 201) * 0.07), height * (0.30 + hash(lobe, seed, 203) * 0.07), angle);
+    }
+    addCrown(0, trunkHeight + height * 0.28, 0, height * 0.31, height * 0.29, height * 0.31, seed * 0.13);
   } else {
     // Oak and giant old trees have broad, layered crowns; giants carry a heavier trunk.
     const spread = archetype === 3 ? 0.62 : 0.55;
@@ -636,7 +652,7 @@ function createForest(seed: number): THREE.Group {
     roughness: 1,
   });
 
-  const spacing = 13.5;
+  const spacing = 12.0;
   let treeIndex = 0;
 
   for (let z = -WORLD_SIZE / 2 + 5; z < WORLD_SIZE / 2 - 5; z += spacing) {
@@ -656,7 +672,11 @@ function createForest(seed: number): THREE.Group {
       const coverPatch = (fbm(normalizedX * 4.2 + 3, normalizedZ * 4.2 - 7, seed + 151) + 1) * 0.5;
       const localCover = 0.5 + coverPatch * 0.4;
       const openInfluence = getOpenHabitatInfluence(worldX, worldZ);
-      if (hash(treeIndex, seed, 13) > localCover * (1 - openInfluence) || slope > 0.42) {
+      // A soft edge boost thickens the tree line around meadows and clearings
+      // without planting trees in their open centres.
+      const forestEdgeBoost = 0.30 * 4 * openInfluence * (1 - openInfluence);
+      const treeChance = Math.min(0.98, localCover * (1 - openInfluence) + forestEdgeBoost);
+      if (hash(treeIndex, seed, 13) > treeChance || slope > 0.42) {
         treeIndex += 1;
         continue;
       }
@@ -668,7 +688,7 @@ function createForest(seed: number): THREE.Group {
       const height = 8 + hash(treeIndex, seed, 23) * 5;
       const materialIndex = Math.floor(hash(treeIndex, seed, 31) * leafMaterials.length);
       const treeSeed = treeIndex + seed;
-      const treeArchetype = Math.abs(Math.floor(treeSeed)) % 4;
+      const treeArchetype = Math.abs(Math.floor(treeSeed)) % 6;
       const tree = createTree(
         treeSeed,
         height,
