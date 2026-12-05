@@ -3,7 +3,7 @@ import { createHeightfieldTerrain } from "./terrain";
 import { createSylvariaPond } from "./sylvaria-pond";
 
 const WORLD_SIZE = 400;
-const TERRAIN_SEGMENTS = 300;
+const TERRAIN_SEGMENTS = 480;
 
 const POND_LAYOUT = { x: 0, z: 0, radiusX: 17, radiusZ: 13, depth: 1.55 };
 const MEADOW_LAYOUT = { x: -108, z: 58, radiusX: 52, radiusZ: 37 };
@@ -126,12 +126,21 @@ function sampleRelief(x: number, z: number): number {
   height = THREE.MathUtils.lerp(height, meadowBase, meadow * 0.16);
   height = THREE.MathUtils.lerp(height, clearingBase, clearing * 0.12);
 
-  // A shallow, sloped depression is carved into the central pond basin.
-  const pondDistance = Math.sqrt(
-    (worldX / (POND_LAYOUT.radiusX * 1.34)) ** 2 +
-    (worldZ / (POND_LAYOUT.radiusZ * 1.34)) ** 2,
-  );
-  const basin = 1 - THREE.MathUtils.smoothstep(pondDistance, 0.48, 1.34);
+  // Basin profile shared with the pond mesh: a short flat bed and a
+  // continuous sloping bank that reaches the surrounding terrain at its edge.
+  const pondAngle = Math.atan2(worldZ / POND_LAYOUT.radiusZ, worldX / POND_LAYOUT.radiusX);
+  const edgeNoise =
+    Math.sin(pondAngle * 3 + 127 * 0.73) * 0.035 +
+    Math.sin(pondAngle * 7 - 127 * 0.41) * 0.018 +
+    Math.cos(pondAngle * 11 + 127 * 0.19) * 0.009;
+  const shorelineRadius = 1 + edgeNoise;
+  const pondDistance =
+    Math.sqrt(
+      (worldX / POND_LAYOUT.radiusX) ** 2 +
+      (worldZ / POND_LAYOUT.radiusZ) ** 2,
+    ) / shorelineRadius;
+  const basinProgress = THREE.MathUtils.clamp((pondDistance - 0.24) / 0.82, 0, 1);
+  const basin = 1 - basinProgress * basinProgress * (3 - 2 * basinProgress);
   height -= POND_LAYOUT.depth * basin;
   return height;
 }
