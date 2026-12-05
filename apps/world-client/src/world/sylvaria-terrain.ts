@@ -174,7 +174,7 @@ function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeome
 
   const positions: number[] = [];
   const indices: number[] = [];
-  const leafCount = 72;
+  const leafCount = 48;
   const longitudinalSteps = 6;
   const widthSteps = 2;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
@@ -194,8 +194,8 @@ function createCanopyGeometry(seed: number, conifer: boolean): THREE.BufferGeome
     const direction = tangent.clone().multiplyScalar(Math.cos(twist))
       .addScaledVector(side, Math.sin(twist)).normalize();
     const widthAxis = new THREE.Vector3().crossVectors(normal, direction).normalize();
-    const length = 0.3 + hash(leaf, seed, 157) * 0.18;
-    const width = 0.062 + hash(leaf, seed, 163) * 0.034;
+    const length = 0.36 + hash(leaf, seed, 157) * 0.2;
+    const width = 0.07 + hash(leaf, seed, 163) * 0.038;
     const base = positions.length / 3;
 
     for (let step = 0; step <= longitudinalSteps; step += 1) {
@@ -421,7 +421,7 @@ function createTree(
     addCrown(height * 0.08, trunkHeight + height * 0.39, -height * 0.035, height * 0.25, height * 0.27, height * 0.26, seed + 2);
   } else {
     // Several overlapping crown lobes create an irregular, connected canopy.
-    const spread = archetype === 2 ? 0.64 : 0.58;
+    const spread = archetype === 2 ? 0.72 : 0.66;
     const lobeCount = archetype === 2 ? 4 : 3;
     for (let lobe = 0; lobe < lobeCount; lobe += 1) {
       const angle = (lobe / lobeCount) * Math.PI * 2 + hash(lobe, seed, 101) * 0.5;
@@ -430,13 +430,13 @@ function createTree(
         Math.cos(angle) * radius,
         trunkHeight + height * (0.17 + hash(lobe, seed, 107) * 0.12),
         Math.sin(angle) * radius,
-        height * (0.27 + hash(lobe, seed, 109) * 0.07),
-        height * (0.24 + hash(lobe, seed, 113) * 0.06),
-        height * (0.27 + hash(lobe, seed, 127) * 0.07),
+        height * (0.23 + hash(lobe, seed, 109) * 0.055),
+        height * (0.21 + hash(lobe, seed, 113) * 0.05),
+        height * (0.23 + hash(lobe, seed, 127) * 0.055),
         angle,
       );
     }
-    addCrown(0, trunkHeight + height * 0.34, 0, height * 0.2, height * 0.22, height * 0.2, seed * 0.13);
+    addCrown(0, trunkHeight + height * 0.34, 0, height * 0.13, height * 0.16, height * 0.13, seed * 0.13);
   }
 
   return tree;
