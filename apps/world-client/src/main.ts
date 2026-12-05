@@ -3,6 +3,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createWorldScene } from "./world/world-scene";
 import { createSylvariaTerrain } from "./world/sylvaria-terrain";
 import { updateSylvariaWind } from "./world/sylvaria-wind";
+import { getSylvariaGroundHeight } from "./world/sylvaria-terrain";
+import { loadAriaCharacter } from "./player/aria";
 import { sylvariaProfile } from "./world/sylvaria-profile";
 import "./styles.css";
 
@@ -26,8 +28,12 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   2_000,
 );
-camera.position.set(105, 72, 128);
-camera.lookAt(0, 1, 0);
+const ariaPreviewX = 104;
+const ariaPreviewZ = -72;
+const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
+const ariaPreviewTarget = new THREE.Vector3(ariaPreviewX, ariaGroundY + 0.9, ariaPreviewZ);
+camera.position.set(ariaPreviewX + 105, ariaGroundY + 72, ariaPreviewZ + 128);
+camera.lookAt(ariaPreviewTarget);
 
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -56,7 +62,7 @@ controls.dampingFactor = 0.06;
 controls.minDistance = 24;
 controls.maxDistance = 260;
 controls.maxPolarAngle = Math.PI * 0.49;
-controls.target.set(0, 1, 0);
+controls.target.copy(ariaPreviewTarget);
 controls.update();
 
 // Repères techniques uniquement, activés avec ?debug.
@@ -69,6 +75,21 @@ if (new URLSearchParams(window.location.search).has("debug")) {
 
 let animationFrame = 0;
 let isDisposed = false;
+let ariaMixer: THREE.AnimationMixer | null = null;
+const clock = new THREE.Clock();
+
+// Position de prévisualisation dans la clairière déjà présente dans Sylvaria.
+void loadAriaCharacter()
+  .then(({ model, mixer }) => {
+    model.position.set(ariaPreviewX, ariaGroundY, ariaPreviewZ);
+    scene.add(model);
+    ariaMixer = mixer;
+    status.textContent = `${sylvariaProfile.displayName} · Aria chargée · idle actif, walk prêt.`;
+  })
+  .catch((error: unknown) => {
+    console.error("Impossible de charger Aria :", error);
+    status.textContent = `${sylvariaProfile.displayName} · erreur de chargement du personnage.`;
+  });
 
 function resize(): void {
   const width = window.innerWidth;
@@ -82,6 +103,8 @@ function resize(): void {
 function render(): void {
   if (isDisposed) return;
   controls.update();
+  const delta = clock.getDelta();
+  ariaMixer?.update(delta);
   const windTime = performance.now() * 0.001;
   updateSylvariaWind(windTime);
   if (pondWater) {
@@ -110,6 +133,7 @@ function dispose(): void {
   window.cancelAnimationFrame(animationFrame);
   window.removeEventListener("resize", resize);
   controls.dispose();
+  ariaMixer?.stopAllAction();
   renderer.dispose();
 }
 
