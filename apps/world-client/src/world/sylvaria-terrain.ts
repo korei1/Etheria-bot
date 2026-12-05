@@ -1366,14 +1366,24 @@ function createWorldGrass(seed: number): THREE.Group {
     const slopeZ = (sampleRelief(nx, nz + 0.004) - groundY) / 1.6;
     const slope = Math.hypot(slopeX, slopeZ);
     const mountainEdge = Math.max(Math.abs(x), Math.abs(z));
-    if (slope > 0.94 || (mountainEdge > 248 && slope > 0.16) || hash(index, seed, 11) > 0.997) continue;
+    const inMountainBelt = mountainEdge > 232;
+    // L'herbe subsiste sur les replats et les pentes modérées du massif.
+    // Elle devient plus rare et plus courte à mesure que le relief se redresse.
+    if (slope > 0.94) continue;
+    if (inMountainBelt) {
+      const steepnessLimit = mountainEdge > 292 ? 0.34 : 0.52;
+      if (slope > steepnessLimit || hash(index, seed, 11) > (slope < 0.22 ? 0.76 : 0.28)) continue;
+    } else if (hash(index, seed, 11) > 0.997) {
+      continue;
+    }
 
     const variant = Math.min(variantCount - 1, Math.floor(hash(index, seed, 79) * variantCount));
     const instanceIndex = variantCounts[variant];
     if (instanceIndex >= capacityPerVariant) continue;
 
     const open = getOpenHabitatInfluence(x, z);
-    const scale = 0.72 + hash(index, seed, 13) * (0.34 + open * 0.12);
+    const mountainGrassScale = inMountainBelt ? 0.48 + hash(index, seed, 83) * 0.34 : 1;
+    const scale = (0.72 + hash(index, seed, 13) * (0.34 + open * 0.12)) * mountainGrassScale;
     dummy.position.set(x, groundY + 0.012, z);
     dummy.rotation.set(
       Math.atan(slopeZ) * 0.55,
@@ -1404,6 +1414,63 @@ function createWorldGrass(seed: number): THREE.Group {
     grass.castShadow = false;
     grass.receiveShadow = true;
     group.add(grass);
+  }
+  return group;
+}
+
+function createMountainRockOutcrops(seed: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "Sylvaria_Mountain_Rock_Outcrops";
+  const geometry = createIrregularRockGeometry();
+  const rockMaterials = [
+    new THREE.MeshStandardMaterial({ color: "#777a78", roughness: 0.99 }),
+    new THREE.MeshStandardMaterial({ color: "#88877f", roughness: 0.98 }),
+    new THREE.MeshStandardMaterial({ color: "#656b69", roughness: 1 }),
+  ];
+  const count = 680;
+  const meshes = rockMaterials.map((material) => new THREE.InstancedMesh(geometry, material, count));
+  const counts = [0, 0, 0];
+  const dummy = new THREE.Object3D();
+
+  for (let index = 0; index < count * 5; index += 1) {
+    const x = (hash(index, seed, 3) - 0.5) * (WORLD_SIZE - 12);
+    const z = (hash(index, seed, 7) - 0.5) * (WORLD_SIZE - 12);
+    const edge = Math.max(Math.abs(x), Math.abs(z));
+    if (edge < 238 || edge > 350) continue;
+    const nx = x / WORLD_SIZE;
+    const nz = z / WORLD_SIZE;
+    const groundY = sampleRelief(nx, nz);
+    const slopeX = (sampleRelief(nx + 0.004, nz) - groundY) / 1.6;
+    const slopeZ = (sampleRelief(nx, nz + 0.004) - groundY) / 1.6;
+    const slope = Math.hypot(slopeX, slopeZ);
+    if (slope < 0.10 || slope > 0.82) continue;
+    const sizeFactor = 0.65 + hash(index, seed, 13) * 1.75;
+    const materialIndex = Math.floor(hash(index, seed, 17) * rockMaterials.length);
+    const instanceIndex = counts[materialIndex];
+    if (instanceIndex >= count) continue;
+
+    dummy.position.set(x, groundY + 0.18 * sizeFactor, z);
+    dummy.rotation.set(
+      (hash(index, seed, 19) - 0.5) * 0.36,
+      hash(index, seed, 23) * Math.PI * 2,
+      (hash(index, seed, 29) - 0.5) * 0.36,
+    );
+    dummy.scale.set(
+      sizeFactor * (0.85 + hash(index, seed, 31) * 1.35),
+      sizeFactor * (0.55 + hash(index, seed, 37) * 0.9),
+      sizeFactor * (0.75 + hash(index, seed, 41) * 1.15),
+    );
+    dummy.updateMatrix();
+    meshes[materialIndex].setMatrixAt(instanceIndex, dummy.matrix);
+    counts[materialIndex] += 1;
+  }
+
+  for (let index = 0; index < meshes.length; index += 1) {
+    meshes[index].count = counts[index];
+    meshes[index].instanceMatrix.needsUpdate = true;
+    meshes[index].castShadow = true;
+    meshes[index].receiveShadow = true;
+    group.add(meshes[index]);
   }
   return group;
 }
@@ -1892,10 +1959,15 @@ export function createSylvariaTerrain(): THREE.Group {
     const worldX = terrainPositions.getX(index);
     const worldZ = terrainPositions.getZ(index);
     const mountainEdge = Math.max(Math.abs(worldX), Math.abs(worldZ));
-    const rockyMassif = THREE.MathUtils.smoothstep(mountainEdge, 238, 276);
-    const stoneVariation = valueNoise(worldX * 0.032, worldZ * 0.032, 569) * 0.08;
-    const mountainStone = new THREE.Color("#777a78").offsetHSL(0, -0.035, stoneVariation);
-    color.lerp(mountainStone, rockyMassif * 0.94);
+    // Transition progressive : les contreforts gardent leur couvert végétal,
+    // les pentes raides et les hautes crêtes exposent davantage la roche.
+    const mountainBlend = THREE.MathUtils.smoothstep(mountainEdge, 218, 306);
+    const exposedSlope = THREE.MathUtils.smoothstep(steepness, 0.12, 0.48);
+    const highExposure = THREE.MathUtils.smoothstep(elevation, 0.54, 0.88);
+    const rockyMassif = mountainBlend * (0.18 + exposedSlope * 0.66 + highExposure * 0.16);
+    const stoneVariation = valueNoise(worldX * 0.032, worldZ * 0.032, 569) * 0.11;
+    const mountainStone = new THREE.Color("#777a78").offsetHSL(0, -0.055, stoneVariation);
+    color.lerp(mountainStone, THREE.MathUtils.clamp(rockyMassif, 0, 0.92));
     const meadowMask = ellipseInfluence(worldX, worldZ, MEADOW_LAYOUT.x, MEADOW_LAYOUT.z, MEADOW_LAYOUT.radiusX, MEADOW_LAYOUT.radiusZ);
     const clearingMask = ellipseInfluence(worldX, worldZ, CLEARING_LAYOUT.x, CLEARING_LAYOUT.z, CLEARING_LAYOUT.radiusX, CLEARING_LAYOUT.radiusZ);
     color.lerp(meadowGrass, meadowMask * 0.78);
@@ -1913,6 +1985,7 @@ export function createSylvariaTerrain(): THREE.Group {
   group.add(terrain);
   group.add(createEasternRockfall());
   group.add(createWorldGrass(733));
+  group.add(createMountainRockOutcrops(761));
   group.add(createForest(307));
   group.add(createForestFloor(619));
   group.add(createOpenHabitat(
