@@ -155,6 +155,8 @@ function createAquaticPlants(
   seed: number,
   bankHeight: number,
   sampleGroundHeight?: (worldX: number, worldZ: number) => number,
+  originX = 0,
+  originZ = 0,
 ): THREE.Group {
   const plants = new THREE.Group();
   plants.name = "Sylvaria_Aquatic_Plants";
@@ -202,6 +204,9 @@ function createAquaticPlants(
   pads.instanceMatrix.needsUpdate = true;
   veins.instanceMatrix.needsUpdate = true;
   pads.castShadow = true;
+  pads.receiveShadow = true;
+  veins.castShadow = true;
+  veins.receiveShadow = true;
   plants.add(pads, veins);
 
   // Reeds and rushes grow around the shallow margin, not in the pond centre.
@@ -220,7 +225,7 @@ function createAquaticPlants(
     const height = 0.72 + pondHash(index, seed, 37) * 0.42;
     const clusterScale = 0.72 + pondHash(index, seed, 41) * 0.55;
 
-    const bankY = (sampleGroundHeight?.(x, z) ?? bankHeight) - bankHeight;
+    const bankY = (sampleGroundHeight?.(originX + x, originZ + z) ?? bankHeight) - bankHeight;
     dummy.position.set(x, bankY + 0.025, z);
     dummy.rotation.set(0, angle, 0);
     dummy.scale.setScalar(clusterScale);
@@ -237,6 +242,8 @@ function createAquaticPlants(
   reedStems.instanceMatrix.needsUpdate = true;
   reedClusters.castShadow = true;
   reedStems.castShadow = true;
+  reedClusters.receiveShadow = true;
+  reedStems.receiveShadow = true;
   plants.add(reedClusters, reedStems);
 
   // Fine submerged leaves rise from the bed and remain below the water surface.
@@ -255,6 +262,8 @@ function createAquaticPlants(
     submerged.setMatrixAt(index, dummy.matrix);
   }
   submerged.instanceMatrix.needsUpdate = true;
+  submerged.castShadow = false;
+  submerged.receiveShadow = true;
   submerged.renderOrder = 1;
   plants.add(submerged);
   return plants;
@@ -286,26 +295,66 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
   pond.userData.waterLevel = -depth * 0.34;
   pond.userData.basinDepth = depth;
 
+  const waterMaterial = new THREE.MeshPhysicalMaterial({
+    color: "#668f8d",
+    roughness: 0.13,
+    metalness: 0.02,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.08,
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+  });
+  const waterUniforms = { time: { value: 0 } };
+  waterMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.uEtheriaTime = waterUniforms.time;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform float uEtheriaTime;\nvarying vec3 vEtheriaWaterPosition;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+          float etheriaWaveA = sin(position.x * 0.43 + position.z * 0.21 + uEtheriaTime * 0.72);
+          float etheriaWaveB = sin(position.z * 0.66 - position.x * 0.17 + uEtheriaTime * 0.51);
+          float etheriaWaveC = sin((position.x + position.z) * 0.92 + uEtheriaTime * 0.34);
+          transformed.y += etheriaWaveA * 0.026 + etheriaWaveB * 0.014 + etheriaWaveC * 0.006;
+          vec4 etheriaWaterWorld = modelMatrix * vec4(transformed, 1.0);
+          vEtheriaWaterPosition = etheriaWaterWorld.xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform float uEtheriaTime;\nvarying vec3 vEtheriaWaterPosition;",
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+          float etheriaRippleA = sin(vEtheriaWaterPosition.x * 1.8 + vEtheriaWaterPosition.z * 1.25 + uEtheriaTime * 0.72);
+          float etheriaRippleB = sin(vEtheriaWaterPosition.z * 2.7 - vEtheriaWaterPosition.x * 0.85 - uEtheriaTime * 0.46);
+          float etheriaRipple = (etheriaRippleA * 0.5 + etheriaRippleB * 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.53, 0.51), 0.12 + etheriaRipple * 0.055);
+          diffuseColor.rgb += vec3(0.035, 0.052, 0.047) * max(0.0, etheriaRipple) * 0.18;`,
+      );
+  };
+  waterMaterial.customProgramCacheKey = () => "etheria-sylvaria-ripple-water-v1";
+
   const water = new THREE.Mesh(
     createWaterGeometry(radiusX * 0.72, radiusZ * 0.72, seed),
-    new THREE.MeshPhysicalMaterial({
-      color: "#789b98",
-      roughness: 0.19,
-      metalness: 0.04,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.16,
-      transparent: true,
-      opacity: 0.84,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
+    waterMaterial,
   );
   water.position.y = -depth * 0.34;
   water.renderOrder = 2;
   water.receiveShadow = true;
+  water.castShadow = false;
+  water.onBeforeRender = () => {
+    waterUniforms.time.value = performance.now() * 0.001;
+  };
 
   // The terrain heightfield itself forms the basin. Only water and aquatic
   // vegetation are added here, avoiding a separate floating shore or bottom.
-  pond.add(water, createAquaticPlants(radiusX, radiusZ, depth, seed, bankHeight, sampleGroundHeight));
+  pond.add(water, createAquaticPlants(radiusX, radiusZ, depth, seed, bankHeight, sampleGroundHeight, x, z));
   return pond;
 }
