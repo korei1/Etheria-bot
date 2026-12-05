@@ -289,21 +289,34 @@ function createAquaticPlants(
 
   // Reeds and rushes grow around the shallow margin, not in the pond centre.
   const reedGeometry = createReedLeafGeometry();
-  const reedClusters = new THREE.InstancedMesh(reedGeometry, reedMaterial, 42);
+  const shorelineReedCount = 42;
+  const shallowWaterReedCount = 10;
+  const totalReedCount = shorelineReedCount + shallowWaterReedCount;
+  const reedClusters = new THREE.InstancedMesh(reedGeometry, reedMaterial, totalReedCount);
   const reedStemGeometry = new THREE.CylinderGeometry(0.006, 0.014, 0.82, 8, 4);
-  const reedStems = new THREE.InstancedMesh(reedStemGeometry, reedMaterial, 84);
-  for (let index = 0; index < 42; index += 1) {
-    const angle = (index / 42) * Math.PI * 2 + pondHash(index, seed, 29) * 0.28;
-    const radial = 0.94 + pondHash(index, seed, 31) * 0.12;
+  const reedStems = new THREE.InstancedMesh(reedStemGeometry, reedMaterial, totalReedCount * 2);
+  for (let index = 0; index < totalReedCount; index += 1) {
+    const inShallowWater = index >= shorelineReedCount;
+    const localIndex = inShallowWater ? index - shorelineReedCount : index;
+    const localCount = inShallowWater ? shallowWaterReedCount : shorelineReedCount;
+    const angle = (localIndex / localCount) * Math.PI * 2 + pondHash(index, seed, 29) * (inShallowWater ? 0.42 : 0.28);
+    // Most clumps follow the irregular bank; a smaller number sit just inside
+    // the waterline, rooted in the sloping shallows rather than floating.
+    const radial = inShallowWater
+      ? 0.61 + pondHash(index, seed, 31) * 0.13
+      : 0.94 + pondHash(index, seed, 31) * 0.12;
     const x = Math.cos(angle) * radiusX * radial;
     const z = Math.sin(angle) * radiusZ * radial;
-    const height = 0.82 + pondHash(index, seed, 37) * 0.5;
     const clusterScale = 0.82 + pondHash(index, seed, 41) * 0.58;
-
     const bankY = (sampleGroundHeight?.(originX + x, originZ + z) ?? bankHeight) - bankHeight;
+    const leafHeightScale = inShallowWater ? 1.75 + pondHash(index, seed, 43) * 0.28 : 1;
+    const stemHeight = inShallowWater
+      ? 1.85 + pondHash(index, seed, 37) * 0.42
+      : 0.82 + pondHash(index, seed, 37) * 0.5;
+
     dummy.position.set(x, bankY + 0.025, z);
     dummy.rotation.set(0, angle, 0);
-    dummy.scale.setScalar(clusterScale);
+    dummy.scale.set(clusterScale, clusterScale * leafHeightScale, clusterScale);
     dummy.updateMatrix();
     reedClusters.setMatrixAt(index, dummy.matrix);
 
@@ -312,14 +325,14 @@ function createAquaticPlants(
       const stemOffset = 0.045 + stem * 0.035;
       const stemX = x + Math.cos(stemAngle) * stemOffset;
       const stemZ = z + Math.sin(stemAngle) * stemOffset;
-      const stemHeight = height * (0.82 + stem * 0.16);
-      dummy.position.set(stemX, bankY + stemHeight * 0.5, stemZ);
+      const individualStemHeight = stemHeight * (0.82 + stem * 0.16);
+      dummy.position.set(stemX, bankY + individualStemHeight * 0.5, stemZ);
       dummy.rotation.set(
         Math.cos(stemAngle) * 0.075,
         stemAngle,
         -Math.sin(stemAngle) * 0.075,
       );
-      dummy.scale.set(1, stemHeight / 0.82, 1);
+      dummy.scale.set(1, individualStemHeight / 0.82, 1);
       dummy.updateMatrix();
       reedStems.setMatrixAt(index * 2 + stem, dummy.matrix);
     }
