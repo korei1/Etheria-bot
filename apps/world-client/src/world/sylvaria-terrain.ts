@@ -752,23 +752,24 @@ function createFernGeometry(): THREE.BufferGeometry {
 }
 
 function createIrregularRockGeometry(): THREE.BufferGeometry {
-  // A dense, closed surface: broad fractures and small mineral irregularities
-  // are sculpted into the same mesh, never separate plates or hollow shells.
-  const geometry = new THREE.IcosahedronGeometry(1, 4);
+  // Use a shared-vertex sphere mesh so vertex normals interpolate smoothly
+  // across the surface instead of exposing the triangular faces of an icosahedron.
+  const geometry = new THREE.SphereGeometry(1, 40, 28);
   const position = geometry.getAttribute("position");
 
   for (let index = 0; index < position.count; index += 1) {
     const x = position.getX(index);
     const y = position.getY(index);
     const z = position.getZ(index);
-    const broad = valueNoise(x * 3.4 + 4, z * 3.4 - 2, 83) * 0.105;
-    const strata = Math.sin(y * 10 + x * 2.8 - z * 3.1) * 0.025;
-    const fracture = Math.sin(x * 13 + y * 7 + z * 11) *
-      Math.cos(z * 9 - y * 5) * 0.018;
-    const grain = valueNoise(x * 22 + y * 8, z * 22 - y * 6, 127) * 0.022;
-    const radius = 1 + broad + strata + fracture + grain;
-    const vertical = 0.84 + 0.08 * (1 - Math.abs(y)) +
-      Math.sin(x * 4 + z * 3) * 0.025;
+    // Large, soft deformations keep a natural stone silhouette without sharp,
+    // repeating polygon-like planes.
+    const broad = valueNoise(x * 3.1 + 4, z * 3.1 - 2, 83) * 0.095;
+    const secondary = valueNoise(x * 7.5 + y * 2, z * 7.5 - y, 97) * 0.035;
+    const strata = Math.sin(y * 8 + x * 2.2 - z * 2.5) * 0.012;
+    const grain = valueNoise(x * 15 + y * 5, z * 15 - y * 4, 127) * 0.012;
+    const radius = 1 + broad + secondary + strata + grain;
+    const vertical = 0.82 + 0.10 * (1 - Math.abs(y)) +
+      Math.sin(x * 3.5 + z * 2.8) * 0.018;
     position.setXYZ(index, x * radius, y * radius * vertical, z * radius);
   }
 
