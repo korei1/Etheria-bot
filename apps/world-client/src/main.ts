@@ -75,8 +75,11 @@ function render(): void {
   if (isDisposed) return;
   controls.update();
   if (pondWater) {
-    const waterTime = pondWater.material.uniforms["time"];
-    if (waterTime) waterTime.value = performance.now() * 0.000035;
+    const normalMap = pondWater.userData.normalMap as THREE.Texture | undefined;
+    if (normalMap) {
+      const elapsed = performance.now() * 0.000008;
+      normalMap.offset.set(elapsed, elapsed * 0.63);
+    }
   }
   renderer.render(scene, camera);
   animationFrame = window.requestAnimationFrame(render);
