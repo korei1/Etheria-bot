@@ -272,9 +272,11 @@ function createCanopyGeometry(seed: number, conifer: boolean, coniferVariant = 0
     const radialSegments = 64;
     const verticalSegments = 32;
     const type = coniferVariant % 4;
-    const taper = [0.78, 1.34, 0.62, 1.02][type];
-    const branchStrength = [0.075, 0.078, 0.105, 0.066][type];
-    const tierFrequency = [7, 11, 5, 8][type];
+    const individualTaper = 0.86 + hash(Math.floor(seed), type, 211) * 0.30;
+    const individualBranching = 0.78 + hash(Math.floor(seed), type, 223) * 0.55;
+    const taper = [0.78, 1.34, 0.62, 1.02][type] * individualTaper;
+    const branchStrength = [0.075, 0.078, 0.105, 0.066][type] * individualBranching;
+    const tierFrequency = [7, 11, 5, 8][type] + (hash(Math.floor(seed), type, 227) > 0.58 ? 1 : 0);
     const positions: number[] = [];
     const indices: number[] = [];
 
@@ -552,19 +554,29 @@ function createTree(
     const tierCounts = [5, 9, 3, 5];
     const spreads = [0.39, 0.36, 0.47, 0.31];
     const tierHeights = [0.19, 0.16, 0.145, 0.21];
-    const tiers = tierCounts[coniferVariant];
+    // Chaque arbre conserve son type, mais développe un nombre d'étages et
+    // des proportions qui lui sont propres : aucun empilement identique.
+    const tierOffset = Math.floor(hash(Math.floor(seed), coniferVariant, 101) * 5) - 2;
+    const tiers = Math.max(3, tierCounts[coniferVariant] + tierOffset);
+    const spreadFactor = 0.82 + hash(Math.floor(seed), coniferVariant, 103) * 0.38;
+    const heightFactor = 0.84 + hash(Math.floor(seed), coniferVariant, 107) * 0.34;
     for (let tier = 0; tier < tiers; tier += 1) {
       const t = tier / Math.max(1, tiers - 1);
-      const radius = height * (spreads[coniferVariant] * (1 - t) + (coniferVariant === 2 ? 0.075 : 0.035));
-      const y = trunkHeight * (0.29 + t * (coniferVariant === 2 ? 0.93 : 0.86));
-      const verticalScale = height * (tierHeights[coniferVariant] + (1 - t) * 0.035);
+      const tierShape = 0.82 + hash(tier, Math.floor(seed), 109) * 0.34;
+      const radius = height * (spreads[coniferVariant] * (1 - t) + (coniferVariant === 2 ? 0.075 : 0.035)) * spreadFactor * tierShape;
+      const y = trunkHeight * (0.27 + t * (coniferVariant === 2 ? 0.93 : 0.86)) +
+        (hash(tier, Math.floor(seed), 113) - 0.5) * height * 0.025;
+      const verticalScale = height * (tierHeights[coniferVariant] + (1 - t) * 0.035) *
+        heightFactor * (0.88 + hash(tier, Math.floor(seed), 127) * 0.24);
       addCrown(
-        Math.sin(seed + tier * 1.7) * height * (0.012 + coniferVariant * 0.003),
+        Math.sin(seed + tier * 1.7) * height * (0.012 + coniferVariant * 0.003) +
+          (hash(tier, Math.floor(seed), 131) - 0.5) * height * 0.025,
         y,
-        Math.cos(seed * 0.7 + tier) * height * 0.018,
+        Math.cos(seed * 0.7 + tier) * height * 0.018 +
+          (hash(tier, Math.floor(seed), 137) - 0.5) * height * 0.022,
         radius,
         verticalScale,
-        radius * (0.88 + hash(tier, seed, 89) * 0.2),
+        radius * (0.82 + hash(tier, seed, 89) * 0.28),
         hash(tier, seed, 97) * Math.PI,
       );
     }
@@ -692,7 +704,9 @@ function createForest(seed: number): THREE.Group {
       const elevationBand = THREE.MathUtils.clamp((groundY + 12) / 28, 0, 1);
       const coniferShare = 0.2 + elevationBand * 0.42;
       const conifer = hash(treeIndex, seed, 19) > 1 - coniferShare;
-      const height = 8 + hash(treeIndex, seed, 23) * 5;
+      const height = conifer
+        ? 5.8 + hash(treeIndex, seed, 23) * 7.4
+        : 8 + hash(treeIndex, seed, 23) * 5;
       const materialIndex = Math.floor(hash(treeIndex, seed, 31) * leafMaterials.length);
       const treeSeed = treeIndex + seed;
       const treeArchetype = Math.abs(Math.floor(treeSeed)) % 6;
@@ -705,8 +719,10 @@ function createForest(seed: number): THREE.Group {
       );
       tree.position.set(worldX, groundY - 0.15, worldZ);
       tree.rotation.y = hash(treeIndex, seed, 43) * Math.PI * 2;
-      const scale = (0.78 + hash(treeIndex, seed, 47) * 0.30) *
-        (!conifer && treeArchetype === 3 ? 1.16 : 1);
+      const individualScale = conifer
+        ? 0.76 + hash(treeIndex, seed, 47) * 0.48
+        : 0.78 + hash(treeIndex, seed, 47) * 0.30;
+      const scale = individualScale * (!conifer && treeArchetype === 3 ? 1.16 : 1);
       tree.scale.setScalar(scale);
       registerSylvariaTreeWind(tree, treeSeed, conifer ? 0.72 : 1);
       forest.add(tree);
