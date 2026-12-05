@@ -85,11 +85,11 @@ function createWaterGeometry(
 
       if (ring === 1) {
         const current = 1 + segment;
-        indices.push(0, current, current + 1);
+        indices.push(0, current + 1, current);
       } else if (segment < segments) {
         const current = 1 + (ring - 1) * (segments + 1) + segment;
         const previous = current - (segments + 1);
-        indices.push(previous, current, previous + 1, current, current + 1, previous + 1);
+        indices.push(previous, previous + 1, current, current, previous + 1, current + 1);
       }
     }
   }
@@ -339,6 +339,7 @@ export function createSylvariaPond(options: SylvariaPondOptions): THREE.Group {
     },
   );
   water.name = "Sylvaria_Pond_Water";
+  water.material.side = THREE.DoubleSide;
   water.position.y = -depth * 0.34;
   water.material.uniforms["alpha"].value = 0.91;
   water.material.uniforms["size"].value = 1.15;
