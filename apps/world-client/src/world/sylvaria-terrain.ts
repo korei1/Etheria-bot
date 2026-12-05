@@ -143,12 +143,12 @@ function createGroundTexture(): THREE.CanvasTexture {
   return createProceduralTexture(
     512,
     [
-      [49, 65, 43],
-      [68, 82, 49],
-      [88, 91, 57],
-      [105, 91, 64],
-      [65, 75, 48],
-      [78, 88, 61],
+      [72, 88, 59],
+      [91, 107, 66],
+      [119, 119, 76],
+      [145, 132, 91],
+      [93, 105, 68],
+      [112, 124, 84],
     ],
     18,
     13,
@@ -406,8 +406,10 @@ function createTree(
     crown.position.set(x, y, z);
     crown.scale.set(sx, sy, sz);
     crown.rotation.y = rotation;
-    crown.castShadow = true;
-    crown.receiveShadow = true;
+    // Fine leaf meshes do not cast unstable, overly dark individual shadows.
+    // Trunks retain shadows while ambient skylight keeps the understory readable.
+    crown.castShadow = false;
+    crown.receiveShadow = false;
     tree.add(crown);
   };
 
@@ -476,16 +478,16 @@ function createForest(seed: number): THREE.Group {
   forest.name = "Sylvaria_Organic_Forest";
 
   const foliageTexture = createProceduralTexture(256, [
-    [38, 63, 35], [55, 81, 43], [76, 101, 54], [91, 108, 61],
+    [55, 82, 47], [75, 105, 57], [98, 125, 70], [119, 139, 86],
   ], 5, 211);
   const barkTexture = createProceduralTexture(512, [
     [48, 34, 25], [76, 53, 37], [103, 76, 52], [62, 45, 33],
   ], 3, 223);
   const leafMaterials = [
-    new THREE.MeshStandardMaterial({ color: "#b5c39e", map: foliageTexture, roughness: 0.98 }),
-    new THREE.MeshStandardMaterial({ color: "#c1cba7", map: foliageTexture, roughness: 0.98 }),
-    new THREE.MeshStandardMaterial({ color: "#aabf9b", map: foliageTexture, roughness: 0.99 }),
-    new THREE.MeshStandardMaterial({ color: "#c5c9a9", map: foliageTexture, roughness: 0.98 }),
+    new THREE.MeshStandardMaterial({ color: "#a6bd89", map: foliageTexture, roughness: 0.98 }),
+    new THREE.MeshStandardMaterial({ color: "#c0c995", map: foliageTexture, roughness: 0.98 }),
+    new THREE.MeshStandardMaterial({ color: "#829f70", map: foliageTexture, roughness: 0.99 }),
+    new THREE.MeshStandardMaterial({ color: "#c5c99f", map: foliageTexture, roughness: 0.98 }),
   ];
   const trunkMaterial = new THREE.MeshStandardMaterial({
     color: "#c6b09a",
@@ -511,12 +513,18 @@ function createForest(seed: number): THREE.Group {
       const slopeZ = sampleRelief(normalizedX, normalizedZ + 0.006) - groundY;
       const slope = Math.hypot(slopeX, slopeZ);
 
-      if (hash(treeIndex, seed, 13) > 0.76 || slope > 0.42) {
+      // Forest cover forms irregular patches, leaving natural openings and meadow-like clearings.
+      const coverPatch = (fbm(normalizedX * 4.2 + 3, normalizedZ * 4.2 - 7, seed + 151) + 1) * 0.5;
+      const localCover = 0.5 + coverPatch * 0.4;
+      if (hash(treeIndex, seed, 13) > localCover || slope > 0.42) {
         treeIndex += 1;
         continue;
       }
 
-      const conifer = hash(treeIndex, seed, 19) > 0.58;
+      // Broadleaf trees dominate lower, sheltered ground; conifers become more common uphill.
+      const elevationBand = THREE.MathUtils.clamp((groundY + 12) / 28, 0, 1);
+      const coniferShare = 0.2 + elevationBand * 0.42;
+      const conifer = hash(treeIndex, seed, 19) > 1 - coniferShare;
       const height = 13 + hash(treeIndex, seed, 23) * 10;
       const materialIndex = Math.floor(hash(treeIndex, seed, 31) * leafMaterials.length);
       const treeSeed = treeIndex + seed;
@@ -758,7 +766,7 @@ function addNaturalInstances(
       instances.setColorAt(placed, new THREE.Color().setHSL(
         0.25 + hash(index, seed, 47) * 0.08,
         0.16 + hash(index, seed, 53) * 0.18,
-        0.28 + hash(index, seed, 59) * 0.2,
+        0.38 + hash(index, seed, 59) * 0.16,
       ));
     }
     placed += 1;
@@ -1097,10 +1105,10 @@ export function createSylvariaTerrain(): THREE.Group {
     minHeight = Math.min(minHeight, heights[index]);
     maxHeight = Math.max(maxHeight, heights[index]);
   }
-  const wetSoil = new THREE.Color("#71806a");
-  const forestSoil = new THREE.Color("#a1a17a");
-  const highGrass = new THREE.Color("#b1ad87");
-  const exposedStone = new THREE.Color("#b9b5a8");
+  const wetSoil = new THREE.Color("#899779");
+  const forestSoil = new THREE.Color("#b4b58a");
+  const highGrass = new THREE.Color("#c6c18f");
+  const exposedStone = new THREE.Color("#d0cbbb");
 
   for (let index = 0; index < terrainPositions.count; index += 1) {
     const elevation = THREE.MathUtils.clamp(
