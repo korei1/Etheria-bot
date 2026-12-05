@@ -28,8 +28,9 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   2_000,
 );
-const ariaPreviewX = 104;
-const ariaPreviewZ = -72;
+// Le personnage est prévisualisé au centre de la prairie de Sylvaria.
+const ariaPreviewX = -108;
+const ariaPreviewZ = 58;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
 const ariaPreviewTarget = new THREE.Vector3(ariaPreviewX, ariaGroundY + 0.9, ariaPreviewZ);
 camera.position.set(ariaPreviewX + 105, ariaGroundY + 72, ariaPreviewZ + 128);
@@ -78,7 +79,6 @@ let isDisposed = false;
 let ariaMixer: THREE.AnimationMixer | null = null;
 const clock = new THREE.Clock();
 
-// Position de prévisualisation dans la clairière déjà présente dans Sylvaria.
 void loadAriaCharacter()
   .then(({ model, mixer }) => {
     model.position.set(ariaPreviewX, ariaGroundY, ariaPreviewZ);
