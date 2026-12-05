@@ -28,13 +28,12 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   2_000,
 );
-// Le personnage est placé près de la berge de l'étang de Sylvaria.
-// Placement du personnage sur la berge est de l'étang de Sylvaria.
-const ariaPreviewX = 22;
-const ariaPreviewZ = 3;
+// Le personnage est placé sur la rive est, juste à l'extérieur du bassin.
+const ariaPreviewX = 18.7;
+const ariaPreviewZ = 0;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
 const ariaPreviewTarget = new THREE.Vector3(ariaPreviewX, ariaGroundY + 0.9, ariaPreviewZ);
-camera.position.set(ariaPreviewX + 6, ariaGroundY + 4, ariaPreviewZ + 8);
+camera.position.set(ariaPreviewX + 4, ariaGroundY + 2.8, ariaPreviewZ + 5.5);
 camera.lookAt(ariaPreviewTarget);
 
 const renderer = new THREE.WebGLRenderer({
@@ -62,7 +61,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.minDistance = 3;
-controls.maxDistance = 70;
+controls.maxDistance = 45;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.target.copy(ariaPreviewTarget);
 controls.update();
