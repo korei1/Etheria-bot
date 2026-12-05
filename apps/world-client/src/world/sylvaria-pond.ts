@@ -23,9 +23,9 @@ function pondHash(x: number, z: number, seed: number): number {
 
 function pondNoise(angle: number, seed: number): number {
   return (
-    Math.sin(angle * 3 + seed * 0.73) * 0.035 +
-    Math.sin(angle * 7 - seed * 0.41) * 0.018 +
-    Math.cos(angle * 11 + seed * 0.19) * 0.009
+    Math.sin(angle * 3 + seed * 0.73) * 0.052 +
+    Math.sin(angle * 7 - seed * 0.41) * 0.027 +
+    Math.cos(angle * 11 + seed * 0.19) * 0.014
   );
 }
 
