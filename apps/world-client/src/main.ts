@@ -219,7 +219,7 @@ function onVisibilityChange(): void {
   clock.getDelta();
   render();
 }
-window.addEventListener("visibilitychange", onVisibilityChange);
+document.addEventListener("visibilitychange", onVisibilityChange);
 status.textContent = `${sylvariaProfile.displayName} · terrain et forêt chargés.`;
 render();
 
@@ -227,7 +227,7 @@ function dispose(): void {
   isDisposed = true;
   window.cancelAnimationFrame(animationFrame);
   window.removeEventListener("resize", resize);
-  window.removeEventListener("visibilitychange", onVisibilityChange);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("keyup", onKeyUp);
   controls.dispose();
