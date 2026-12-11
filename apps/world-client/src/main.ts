@@ -11,8 +11,9 @@ import "./styles.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#world-canvas");
 const status = document.querySelector<HTMLElement>("#engine-status");
+const cinematicFade = document.querySelector<HTMLElement>("#cinematic-fade");
 
-if (!canvas || !status) {
+if (!canvas || !status || !cinematicFade) {
   throw new Error("Éléments HTML requis introuvables pour initialiser Etheria.");
 }
 
@@ -30,6 +31,7 @@ const shouldPlayIntro = new URLSearchParams(window.location.search).get("trailer
 let cinematicActive = shouldPlayIntro;
 let cinematicElapsed = 0;
 document.body.classList.toggle("cinematic-active", cinematicActive);
+cinematicFade.style.opacity = cinematicActive ? "1" : "0";
 const ariaPreviewX = 18.7;
 const ariaPreviewZ = 0;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
@@ -65,6 +67,7 @@ if (pondWater?.material instanceof THREE.MeshPhysicalMaterial) {
 }
 
 const controls = new OrbitControls(camera, renderer.domElement);
+controls.enabled = !cinematicActive;
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.minDistance = 3;
@@ -199,7 +202,13 @@ function render(): void {
   if (cinematicActive) {
     cinematicElapsed += delta;
     cinematicActive = cinematicIntro.update(cinematicElapsed);
-    if (!cinematicActive) document.body.classList.remove("cinematic-active");
+    cinematicFade.style.opacity = String(cinematicIntro.getFadeOpacity(cinematicElapsed));
+    if (!cinematicActive) {
+      document.body.classList.remove("cinematic-active");
+      cinematicFade.style.opacity = "0";
+      controls.enabled = true;
+      pressed.clear();
+    }
   } else {
     updateAriaMovement(delta);
   }
@@ -220,9 +229,7 @@ function render(): void {
       | undefined;
     if (pondShader?.uniforms.uPondTime) pondShader.uniforms.uPondTime.value = windTime;
   }
-  renderer.render(scene, cinematicActive || shouldPlayIntro && cinematicElapsed < 12
-    ? cinematicIntro.camera
-    : camera);
+  renderer.render(scene, cinematicActive ? cinematicIntro.camera : camera);
   animationFrame = window.requestAnimationFrame(render);
 }
 
