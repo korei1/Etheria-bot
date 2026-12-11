@@ -25,7 +25,7 @@ export function createWorldScene(): WorldScene {
   sunLight.position.set(-92, 138, 76);
   sunLight.target.position.set(0, 0, 0);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(4096, 4096);
+  sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.left = -230;
   sunLight.shadow.camera.right = 230;
   sunLight.shadow.camera.top = 230;
@@ -34,7 +34,7 @@ export function createWorldScene(): WorldScene {
   sunLight.shadow.camera.far = 480;
   sunLight.shadow.bias = -0.00004;
   sunLight.shadow.normalBias = 0.014;
-  sunLight.shadow.radius = 2;
+  sunLight.shadow.radius = 1;
   sunLight.shadow.camera.updateProjectionMatrix();
   sunLight.shadow.autoUpdate = true;
   scene.add(sunLight, sunLight.target);
