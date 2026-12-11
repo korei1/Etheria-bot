@@ -6,6 +6,7 @@ import { createSylvariaDeer } from "./world/sylvaria-deer";
 import { updateSylvariaWind } from "./world/sylvaria-wind";
 import { loadAriaCharacter } from "./player/aria";
 import { sylvariaProfile } from "./world/sylvaria-profile";
+import { createCinematicIntro } from "./world/cinematic-intro";
 import "./styles.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#world-canvas");
@@ -24,6 +25,11 @@ const pondWater = scene.getObjectByName("Sylvaria_Pond_Water") as THREE.Mesh<
 > | null;
 
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 2_000);
+const cinematicIntro = createCinematicIntro(window.innerWidth / window.innerHeight);
+const shouldPlayIntro = new URLSearchParams(window.location.search).get("trailer") === "1";
+let cinematicActive = shouldPlayIntro;
+let cinematicElapsed = 0;
+document.body.classList.toggle("cinematic-active", cinematicActive);
 const ariaPreviewX = 18.7;
 const ariaPreviewZ = 0;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
@@ -136,6 +142,8 @@ void loadAriaCharacter()
 function resize(): void {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  cinematicIntro.camera.aspect = window.innerWidth / window.innerHeight;
+  cinematicIntro.camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 }
@@ -188,7 +196,13 @@ function render(): void {
   if (isDisposed) return;
   controls.update();
   const delta = Math.min(clock.getDelta(), 0.05);
-  updateAriaMovement(delta);
+  if (cinematicActive) {
+    cinematicElapsed += delta;
+    cinematicActive = cinematicIntro.update(cinematicElapsed);
+    if (!cinematicActive) document.body.classList.remove("cinematic-active");
+  } else {
+    updateAriaMovement(delta);
+  }
   ariaMixer?.update(delta);
 
   const windTime = performance.now() * 0.001;
@@ -206,7 +220,9 @@ function render(): void {
       | undefined;
     if (pondShader?.uniforms.uPondTime) pondShader.uniforms.uPondTime.value = windTime;
   }
-  renderer.render(scene, camera);
+  renderer.render(scene, cinematicActive || shouldPlayIntro && cinematicElapsed < 12
+    ? cinematicIntro.camera
+    : camera);
   animationFrame = window.requestAnimationFrame(render);
 }
 
