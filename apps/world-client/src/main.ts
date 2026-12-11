@@ -40,7 +40,7 @@ const renderer = new THREE.WebGLRenderer({
   alpha: false,
   powerPreference: "high-performance",
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -137,7 +137,7 @@ function resize(): void {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 }
 
 let animationFrame = 0;
@@ -148,6 +148,7 @@ const cameraForward = new THREE.Vector3();
 const cameraRight = new THREE.Vector3();
 const worldUp = new THREE.Vector3(0, 1, 0);
 const desiredTarget = new THREE.Vector3();
+let lastWindUpdate = 0;
 
 function updateAriaMovement(delta: number): void {
   if (!ariaModel) return;
@@ -191,8 +192,13 @@ function render(): void {
   ariaMixer?.update(delta);
 
   const windTime = performance.now() * 0.001;
-  updateSylvariaWind(windTime);
-  if (pondWater) {
+  // Les éléments de décor n’ont pas besoin d’être recalculés à chaque image.
+  // Une mise à jour à 30 Hz conserve un mouvement fluide tout en allégeant le CPU.
+  if (windTime - lastWindUpdate >= 1 / 30) {
+    updateSylvariaWind(windTime);
+    lastWindUpdate = windTime;
+  }
+  if (pondWater && windTime - lastWindUpdate < 0.04) {
     const normalMap = pondWater.userData.normalMap as THREE.Texture | undefined;
     if (normalMap) normalMap.offset.set(windTime * 0.0022, windTime * 0.0015);
     const pondShader = pondWater.material.userData.pondShader as
@@ -205,6 +211,15 @@ function render(): void {
 }
 
 window.addEventListener("resize", resize);
+function onVisibilityChange(): void {
+  if (document.hidden) {
+    window.cancelAnimationFrame(animationFrame);
+    return;
+  }
+  clock.getDelta();
+  render();
+}
+window.addEventListener("visibilitychange", onVisibilityChange);
 status.textContent = `${sylvariaProfile.displayName} · terrain et forêt chargés.`;
 render();
 
@@ -212,6 +227,7 @@ function dispose(): void {
   isDisposed = true;
   window.cancelAnimationFrame(animationFrame);
   window.removeEventListener("resize", resize);
+  window.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("keyup", onKeyUp);
   controls.dispose();
