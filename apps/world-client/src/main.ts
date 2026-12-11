@@ -16,6 +16,7 @@ const cinematicFade = document.querySelector<HTMLElement>("#cinematic-fade");
 if (!canvas || !status || !cinematicFade) {
   throw new Error("Éléments HTML requis introuvables pour initialiser Etheria.");
 }
+const fadeLayer = cinematicFade as HTMLElement;
 
 const { scene } = createWorldScene();
 scene.add(createSylvariaTerrain());
@@ -31,7 +32,7 @@ const shouldPlayIntro = new URLSearchParams(window.location.search).get("trailer
 let cinematicActive = shouldPlayIntro;
 let cinematicElapsed = 0;
 document.body.classList.toggle("cinematic-active", cinematicActive);
-cinematicFade.style.opacity = cinematicActive ? "1" : "0";
+fadeLayer.style.opacity = cinematicActive ? "1" : "0";
 const ariaPreviewX = 18.7;
 const ariaPreviewZ = 0;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
@@ -202,10 +203,10 @@ function render(): void {
   if (cinematicActive) {
     cinematicElapsed += delta;
     cinematicActive = cinematicIntro.update(cinematicElapsed);
-    cinematicFade.style.opacity = String(cinematicIntro.getFadeOpacity(cinematicElapsed));
+    fadeLayer.style.opacity = String(cinematicIntro.getFadeOpacity(cinematicElapsed));
     if (!cinematicActive) {
       document.body.classList.remove("cinematic-active");
-      cinematicFade.style.opacity = "0";
+      fadeLayer.style.opacity = "0";
       controls.enabled = true;
       pressed.clear();
     }
