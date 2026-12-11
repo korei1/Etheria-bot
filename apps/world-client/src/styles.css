@@ -74,3 +74,24 @@ body {
   opacity: 0;
   transition: opacity 0.9s ease;
 }
+
+#cinematic-fade {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  background: #050806;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.75s ease;
+}
+
+body.cinematic-active #cinematic-fade {
+  opacity: 1;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #cinematic-fade {
+    transition-duration: 0.01ms;
+  }
+}
