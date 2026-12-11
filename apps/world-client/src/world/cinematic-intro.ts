@@ -1,49 +1,80 @@
 import * as THREE from "three";
 
 const INTRO_DURATION = 12;
+const BLACK_HOLD = 2;
+const AERIAL_END = 5;
+const DESCENT_END = 9;
+const FADE_IN_END = 3;
+const FADE_OUT_START = 11.55;
 
-/**
- * Caméra indépendante de la caméra de jeu.
- * Les coordonnées décrivent uniquement le parcours de la caméra dans le prototype,
- * pas une géographie officielle de Sylvaria.
- */
 export interface CinematicIntro {
   camera: THREE.PerspectiveCamera;
   update: (elapsedSeconds: number) => boolean;
+  getFadeOpacity: (elapsedSeconds: number) => number;
 }
 
+/**
+ * Parcours de caméra de l'introduction.
+ * Les coordonnées ne représentent que la scène de démonstration actuelle,
+ * pas une carte ni un emplacement officiel de Sylvaria.
+ */
 export function createCinematicIntro(aspectRatio: number): CinematicIntro {
   const camera = new THREE.PerspectiveCamera(54, aspectRatio, 0.1, 2_000);
-  camera.position.set(0, 112, 150);
 
-  const positionPath = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 112, 150),
-    new THREE.Vector3(-30, 82, 105),
-    new THREE.Vector3(-22, 38, 63),
-    new THREE.Vector3(8, 18, 35),
-    new THREE.Vector3(42, 13, 8),
-    new THREE.Vector3(70, 18, -18),
-  ]);
+  const aerialStart = new THREE.Vector3(0, 142, 168);
+  const aerialEnd = new THREE.Vector3(18, 108, 126);
+  const descentStart = aerialEnd.clone();
+  const descentEnd = new THREE.Vector3(87, 39, -28);
+  const revealStart = descentEnd.clone();
+  const revealEnd = new THREE.Vector3(104, 20, -35);
 
-  const lookPath = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(-5, 2, 4),
-    new THREE.Vector3(0, 2, 0),
-    new THREE.Vector3(12, 3, 0),
-    new THREE.Vector3(38, 2, -10),
-    new THREE.Vector3(70, 2, -20),
-  ]);
+  const aerialLookStart = new THREE.Vector3(0, 0, 0);
+  const aerialLookEnd = new THREE.Vector3(34, 1, -18);
+  const descentLookStart = aerialLookEnd.clone();
+  const clearingLook = new THREE.Vector3(104, 1, -72);
 
-  const smoothProgress = (value: number): number =>
-    THREE.MathUtils.smoothstep(value, 0, 1);
+  const smooth = (value: number): number =>
+    THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(value, 0, 1), 0, 1);
 
   function update(elapsedSeconds: number): boolean {
-    const rawProgress = THREE.MathUtils.clamp(elapsedSeconds / INTRO_DURATION, 0, 1);
-    const progress = smoothProgress(rawProgress);
-    camera.position.copy(positionPath.getPointAt(progress));
-    camera.lookAt(lookPath.getPointAt(progress));
-    return rawProgress < 1;
+    const elapsed = THREE.MathUtils.clamp(elapsedSeconds, 0, INTRO_DURATION);
+
+    if (elapsed < BLACK_HOLD) {
+      camera.position.copy(aerialStart);
+      camera.lookAt(aerialLookStart);
+      return true;
+    }
+
+    if (elapsed < AERIAL_END) {
+      const t = smooth((elapsed - BLACK_HOLD) / (AERIAL_END - BLACK_HOLD));
+      camera.position.lerpVectors(aerialStart, aerialEnd, t);
+      camera.lookAt(new THREE.Vector3().lerpVectors(aerialLookStart, aerialLookEnd, t));
+      return true;
+    }
+
+    if (elapsed < DESCENT_END) {
+      const t = smooth((elapsed - AERIAL_END) / (DESCENT_END - AERIAL_END));
+      camera.position.lerpVectors(descentStart, descentEnd, t);
+      camera.lookAt(new THREE.Vector3().lerpVectors(descentLookStart, clearingLook, t));
+      return true;
+    }
+
+    const t = smooth((elapsed - DESCENT_END) / (INTRO_DURATION - DESCENT_END));
+    camera.position.lerpVectors(revealStart, revealEnd, t);
+    camera.lookAt(clearingLook);
+    return elapsed < INTRO_DURATION;
   }
 
-  return { camera, update };
+  function getFadeOpacity(elapsedSeconds: number): number {
+    if (elapsedSeconds <= BLACK_HOLD) return 1;
+    if (elapsedSeconds < FADE_IN_END) {
+      return 1 - smooth((elapsedSeconds - BLACK_HOLD) / (FADE_IN_END - BLACK_HOLD));
+    }
+    if (elapsedSeconds >= FADE_OUT_START) {
+      return smooth((elapsedSeconds - FADE_OUT_START) / (INTRO_DURATION - FADE_OUT_START));
+    }
+    return 0;
+  }
+
+  return { camera, update, getFadeOpacity };
 }
