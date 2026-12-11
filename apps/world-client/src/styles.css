@@ -69,3 +69,8 @@ body {
   line-height: 1.6;
 }
 
+/* L'introduction cinématique laisse l'image respirer avant de rendre l'interface. */
+.cinematic-active .world-status {
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
