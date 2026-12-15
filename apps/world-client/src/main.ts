@@ -6,17 +6,20 @@ import { createSylvariaDeer } from "./world/sylvaria-deer";
 import { updateSylvariaWind } from "./world/sylvaria-wind";
 import { loadAriaCharacter } from "./player/aria";
 import { sylvariaProfile } from "./world/sylvaria-profile";
-import { createCinematicIntro } from "./world/cinematic-intro";
+import { CINEMATIC_INTRO_DURATION, createCinematicIntro } from "./world/cinematic-intro";
+import { createCinematicTimeline } from "./world/cinematic-timeline";
 import "./styles.css";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#world-canvas");
 const status = document.querySelector<HTMLElement>("#engine-status");
 const cinematicFade = document.querySelector<HTMLElement>("#cinematic-fade");
+const cinematicSkip = document.querySelector<HTMLButtonElement>("#cinematic-skip");
 
-if (!canvas || !status || !cinematicFade) {
+if (!canvas || !status || !cinematicFade || !cinematicSkip) {
   throw new Error("Éléments HTML requis introuvables pour initialiser Etheria.");
 }
 const fadeLayer = cinematicFade as HTMLElement;
+const cinematicSkipButton = cinematicSkip as HTMLButtonElement;
 
 const { scene } = createWorldScene();
 scene.add(createSylvariaTerrain());
@@ -28,11 +31,13 @@ const pondWater = scene.getObjectByName("Sylvaria_Pond_Water") as THREE.Mesh<
 
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 2_000);
 const cinematicIntro = createCinematicIntro(window.innerWidth / window.innerHeight);
+const cinematicTimeline = createCinematicTimeline({ duration: CINEMATIC_INTRO_DURATION });
 const shouldPlayIntro = new URLSearchParams(window.location.search).get("trailer") === "1";
 let cinematicActive = shouldPlayIntro;
 let cinematicElapsed = 0;
 document.body.classList.toggle("cinematic-active", cinematicActive);
 fadeLayer.style.opacity = cinematicActive ? "1" : "0";
+cinematicSkipButton.hidden = !cinematicActive;
 const ariaPreviewX = 18.7;
 const ariaPreviewZ = 0;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
@@ -91,6 +96,11 @@ function setMovement(key: string, active: boolean): void {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
+  if (cinematicActive && event.code === "Escape") {
+    event.preventDefault();
+    skipCinematic();
+    return;
+  }
   const direction = movementKeys[event.code];
   if (!direction) return;
   event.preventDefault();
@@ -105,6 +115,24 @@ function onKeyUp(event: KeyboardEvent): void {
 window.addEventListener("keydown", onKeyDown);
 window.addEventListener("keyup", onKeyUp);
 window.addEventListener("blur", () => pressed.clear());
+
+function finishCinematic(): void {
+  document.body.classList.remove("cinematic-active");
+  fadeLayer.style.opacity = "0";
+  cinematicSkipButton.hidden = true;
+  controls.enabled = true;
+  pressed.clear();
+}
+
+function skipCinematic(): void {
+  if (!cinematicActive) return;
+  cinematicTimeline.skip(undefined);
+  cinematicElapsed = cinematicTimeline.elapsed;
+  cinematicActive = false;
+  finishCinematic();
+}
+
+cinematicSkipButton.addEventListener("click", skipCinematic);
 
 let ariaMixer: THREE.AnimationMixer | null = null;
 let ariaModel: THREE.Group | null = null;
@@ -200,15 +228,11 @@ function render(): void {
   controls.update();
   const delta = Math.min(clock.getDelta(), 0.05);
   if (cinematicActive) {
-    cinematicElapsed += delta;
-    cinematicActive = cinematicIntro.update(cinematicElapsed);
+    cinematicElapsed = cinematicTimeline.update(delta, undefined);
+    const canContinue = cinematicIntro.update(cinematicElapsed);
+    cinematicActive = !cinematicTimeline.completed && canContinue;
     fadeLayer.style.opacity = String(cinematicIntro.getFadeOpacity(cinematicElapsed));
-    if (!cinematicActive) {
-      document.body.classList.remove("cinematic-active");
-      fadeLayer.style.opacity = "0";
-      controls.enabled = true;
-      pressed.clear();
-    }
+    if (!cinematicActive) finishCinematic();
   } else {
     updateAriaMovement(delta);
   }
@@ -258,6 +282,7 @@ function dispose(): void {
   document.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("keyup", onKeyUp);
+  cinematicSkipButton.removeEventListener("click", skipCinematic);
   controls.dispose();
   ariaMixer?.stopAllAction();
   renderer.dispose();
