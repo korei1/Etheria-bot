@@ -158,10 +158,44 @@ async function playerProfilePayload(interaction: Interaction) {
     new ButtonBuilder()
       .setCustomId("etheria:profile:progress")
       .setLabel("Ma progression")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId("etheria:profile:history")
+      .setLabel("Mes générations")
       .setStyle(ButtonStyle.Secondary)
   );
 
   return { embeds: [embed], components: [action] };
+}
+
+async function playerHistoryPayload(interaction: Interaction) {
+  const account = await getAccount(interaction);
+  const overview = await getPlayerOverview(getDatabase(), account.accountId);
+  const lines = overview.recentCharacters.map((character, index) => {
+    const status = character.status === "active" ? "Personnage actif" : "Génération précédente";
+    const end = character.diedAt
+      ? " · fin le " + character.diedAt.toLocaleDateString("fr-FR")
+      : "";
+    return (index + 1) + ". **" + character.publicPseudonym + "** · " +
+      character.ageYears + " ans · niveau " + character.level + "\n" +
+      status + end;
+  });
+
+  const embed = new EmbedBuilder()
+    .setTitle("Tes générations")
+    .setDescription(
+      "Personnages enregistrés : **" + overview.totalCharacters + "**\n\n" +
+      (lines.length ? lines.join("\n\n") : "Aucun personnage enregistré.")
+    )
+    .setFooter({ text: "Les cinq personnages les plus récents sont affichés." });
+
+  const back = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("etheria:profile")
+      .setLabel("Retour à mon espace")
+      .setStyle(ButtonStyle.Secondary)
+  );
+  return { embeds: [embed], components: [back] };
 }
 
 async function playerCharacterPayload(interaction: Interaction) {
@@ -1877,6 +1911,17 @@ export default {
       } catch (error) {
         logger.error("Impossible de charger le profil du joueur.", error);
         await interaction.editReply("Ton espace Etheria est temporairement indisponible. Les données sont intactes.");
+      }
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === "etheria:profile:history") {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        await interaction.editReply(await playerHistoryPayload(interaction));
+      } catch (error) {
+        logger.error("Impossible de charger l'historique du joueur.", error);
+        await interaction.editReply("L'historique est temporairement indisponible. Les données sont intactes.");
       }
       return;
     }
