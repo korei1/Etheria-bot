@@ -167,7 +167,7 @@ async function playerCharacterPayload(interaction: Interaction) {
   const account = await getAccount(interaction);
   const character = await getActiveCharacter(getDatabase(), account.accountId);
   if (!character) {
-    return { content: "Aucun personnage actif n'est associé à ton compte.", ephemeral: true };
+    return { content: "Aucun personnage actif n'est associé à ton compte." };
   }
 
   const embed = new EmbedBuilder()
