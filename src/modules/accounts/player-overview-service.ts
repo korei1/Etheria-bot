@@ -87,3 +87,36 @@ export async function getPlayerOverview(
     }))
   };
 }
+
+
+/** Retourne une page de l'historique complet des personnages d'un compte. */
+export async function getPlayerCharacterHistory(
+  pool: Pool,
+  accountId: string,
+  offset = 0,
+  pageSize = 5
+): Promise<PlayerCharacterSummary[]> {
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
+  const safePageSize = Number.isFinite(pageSize)
+    ? Math.min(20, Math.max(1, Math.floor(pageSize)))
+    : 5;
+
+  const result = await pool.query<CharacterRow>(
+    `SELECT first_name, public_pseudonym, age_years, level, status, created_at, died_at
+     FROM characters
+     WHERE account_id = $1
+     ORDER BY created_at DESC, id DESC
+     LIMIT $2 OFFSET $3`,
+    [accountId, safePageSize, safeOffset]
+  );
+
+  return result.rows.map((row) => ({
+    firstName: row.first_name,
+    publicPseudonym: row.public_pseudonym,
+    ageYears: row.age_years,
+    level: row.level,
+    status: row.status,
+    createdAt: row.created_at,
+    diedAt: row.died_at
+  }));
+}
