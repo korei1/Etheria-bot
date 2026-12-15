@@ -14,7 +14,7 @@ import {
   type Interaction
 } from "discord.js";
 import { getOrCreateAccount } from "../modules/accounts/account-service.js";
-import { getPlayerOverview } from "../modules/accounts/player-overview-service.js";
+import { getPlayerCharacterHistory, getPlayerOverview } from "../modules/accounts/player-overview-service.js";
 import { getActiveQuestProgress } from "../modules/quests/quest-service.js";
 import {
   createCharacter,
@@ -168,34 +168,64 @@ async function playerProfilePayload(interaction: Interaction) {
   return { embeds: [embed], components: [action] };
 }
 
-async function playerHistoryPayload(interaction: Interaction) {
+async function playerHistoryPayload(interaction: Interaction, offset = 0) {
   const account = await getAccount(interaction);
-  const overview = await getPlayerOverview(getDatabase(), account.accountId);
-  const lines = overview.recentCharacters.map((character, index) => {
+  const [overview, characters] = await Promise.all([
+    getPlayerOverview(getDatabase(), account.accountId),
+    getPlayerCharacterHistory(getDatabase(), account.accountId, offset, 5)
+  ]);
+  const lines = characters.map((character, index) => {
     const status = character.status === "active" ? "Personnage actif" : "Génération précédente";
     const end = character.diedAt
       ? " · fin le " + character.diedAt.toLocaleDateString("fr-FR")
       : "";
-    return (index + 1) + ". **" + character.publicPseudonym + "** · " +
+    return (offset + index + 1) + ". **" + character.publicPseudonym + "** · " +
       character.ageYears + " ans · niveau " + character.level + "\n" +
       status + end;
   });
+  const lastDisplayed = Math.min(offset + characters.length, overview.totalCharacters);
+  const range = overview.totalCharacters === 0
+    ? "Aucun personnage enregistré."
+    : "Affichage **" + (offset + 1) + " à " + lastDisplayed + "** sur **" + overview.totalCharacters + "**.";
 
   const embed = new EmbedBuilder()
     .setTitle("Tes générations")
     .setDescription(
-      "Personnages enregistrés : **" + overview.totalCharacters + "**\n\n" +
+      range + "\n\n" +
       (lines.length ? lines.join("\n\n") : "Aucun personnage enregistré.")
     )
-    .setFooter({ text: "Les cinq personnages les plus récents sont affichés." });
+    .setFooter({ text: "Historique complet, du plus récent au plus ancien." });
 
+  const navigation = new ActionRowBuilder<ButtonBuilder>();
+  if (offset > 0) {
+    navigation.addComponents(
+      new ButtonBuilder()
+        .setCustomId("etheria:profile:history:" + Math.max(0, offset - 5))
+        .setLabel("Précédent")
+        .setStyle(ButtonStyle.Secondary)
+    );
+  }
+  if (offset + characters.length < overview.totalCharacters) {
+    navigation.addComponents(
+      new ButtonBuilder()
+        .setCustomId("etheria:profile:history:" + (offset + 5))
+        .setLabel("Suivant")
+        .setStyle(ButtonStyle.Primary)
+    );
+  }
   const back = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId("etheria:profile")
       .setLabel("Retour à mon espace")
       .setStyle(ButtonStyle.Secondary)
   );
-  return { embeds: [embed], components: [back] };
+  return {
+    embeds: [embed],
+    components: [
+      ...(navigation.components.length ? [navigation] : []),
+      back
+    ]
+  };
 }
 
 async function playerCharacterPayload(interaction: Interaction) {
@@ -1915,10 +1945,10 @@ export default {
       return;
     }
 
-    if (interaction.isButton() && interaction.customId === "etheria:profile:history") {
+    if (interaction.isButton() && /^etheria:profile:history(?::\\d+)?$/.test(interaction.customId)) {
       await interaction.deferReply({ ephemeral: true });
       try {
-        await interaction.editReply(await playerHistoryPayload(interaction));
+        const offset = Number(interaction.customId.split(":")[3] ?? 0);\n        await interaction.editReply(await playerHistoryPayload(interaction, offset));
       } catch (error) {
         logger.error("Impossible de charger l'historique du joueur.", error);
         await interaction.editReply("L'historique est temporairement indisponible. Les données sont intactes.");
