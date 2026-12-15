@@ -144,6 +144,12 @@ async function playerProfilePayload(interaction: Interaction) {
       .setCustomId("etheria:start")
       .setLabel(activeCharacter ? "Reprendre mon aventure" : "Créer mon personnage")
       .setStyle(ButtonStyle.Primary),
+    ...(activeCharacter
+      ? [new ButtonBuilder()
+          .setCustomId("etheria:profile:character")
+          .setLabel("Mon personnage")
+          .setStyle(ButtonStyle.Secondary)]
+      : []),
     new ButtonBuilder()
       .setCustomId("etheria:profile:map")
       .setLabel("Ma carte")
@@ -155,6 +161,40 @@ async function playerProfilePayload(interaction: Interaction) {
   );
 
   return { embeds: [embed], components: [action] };
+}
+
+async function playerCharacterPayload(interaction: Interaction) {
+  const account = await getAccount(interaction);
+  const character = await getActiveCharacter(getDatabase(), account.accountId);
+  if (!character) {
+    return { content: "Aucun personnage actif n'est associé à ton compte.", ephemeral: true };
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle("Dossier de personnage")
+    .setDescription("Les informations connues de ton personnage sont regroupées ici.")
+    .addFields(
+      { name: "Identité", value: "**" + character.firstName + "**\nPseudonyme public : **" + character.publicPseudonym + "**", inline: false },
+      { name: "Parcours", value: "Âge : **" + character.ageYears + " ans**\nNiveau : **" + character.level + "**\nStatut : **Actif**", inline: true },
+      { name: "Profil", value: "Genre : **" + (character.genderIdentity ?? "Non renseigné") + "**\n" + (character.isOrphan ? "Sans famille connue au départ" : "Situation familiale enregistrée"), inline: true },
+      { name: "Création", value: "Personnage créé le **" + character.createdAt.toLocaleDateString("fr-FR") + "**", inline: false }
+    );
+
+  if (character.predecessorCharacterId) {
+    embed.addFields({
+      name: "Continuité familiale",
+      value: "Ce personnage est lié à une génération précédente. L'identifiant de filiation est conservé dans les données du compte.",
+      inline: false
+    });
+  }
+
+  const back = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("etheria:profile")
+      .setLabel("Retour à mon espace")
+      .setStyle(ButtonStyle.Secondary)
+  );
+  return { embeds: [embed], components: [back] };
 }
 
 async function playerDiscoveryPayload(interaction: Interaction, view: "map" | "progress") {
@@ -1830,6 +1870,17 @@ export default {
       } catch (error) {
         logger.error("Impossible de charger le profil du joueur.", error);
         await interaction.editReply("Ton espace Etheria est temporairement indisponible. Les données sont intactes.");
+      }
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === "etheria:profile:character") {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        await interaction.editReply(await playerCharacterPayload(interaction));
+      } catch (error) {
+        logger.error("Impossible de charger le dossier du personnage.", error);
+        await interaction.editReply("Le dossier de ton personnage est temporairement indisponible. Les données sont intactes.");
       }
       return;
     }
