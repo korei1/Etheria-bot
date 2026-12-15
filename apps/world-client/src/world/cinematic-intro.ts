@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
-const INTRO_DURATION = 32;
+export const CINEMATIC_INTRO_DURATION = 32;
+const INTRO_DURATION = CINEMATIC_INTRO_DURATION;
 const WORLD_INTRO_END = 12;
 const BLACK_HOLD = 2;
 const AERIAL_END = 5;
