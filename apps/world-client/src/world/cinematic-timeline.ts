@@ -78,10 +78,12 @@ export function createCinematicTimeline<TContext = void>(
   }
 
   const cues = [...(options.cues ?? [])].sort((a, b) => a.at - b.at);
+  const cueIds = new Set<string>();
   for (const cue of cues) {
-    if (!cue.id.trim() || !Number.isFinite(cue.at) || cue.at < 0 || cue.at > options.duration) {
-      throw new Error(`Repère temporel invalide dans la cinématique : ${cue.id}`);
+    if (!cue.id.trim() || cueIds.has(cue.id) || !Number.isFinite(cue.at) || cue.at < 0 || cue.at > options.duration) {
+      throw new Error(`Repère temporel invalide ou identifiant dupliqué dans la cinématique : ${cue.id}`);
     }
+    cueIds.add(cue.id);
   }
 
   let elapsed = 0;
