@@ -14,6 +14,7 @@ import {
   type Interaction
 } from "discord.js";
 import { getOrCreateAccount } from "../modules/accounts/account-service.js";
+import { getPlayerOverview } from "../modules/accounts/player-overview-service.js";
 import {
   createCharacter,
   getActiveCharacter,
@@ -98,6 +99,55 @@ async function getAccount(interaction: Interaction) {
   });
 }
 
+async function playerProfilePayload(interaction: Interaction) {
+  const account = await getAccount(interaction);
+  const overview = await getPlayerOverview(getDatabase(), account.accountId);
+  const activeCharacter = await getActiveCharacter(getDatabase(), account.accountId);
+
+  const embed = new EmbedBuilder()
+    .setTitle("Ton espace Etheria")
+    .setDescription("Retrouve ici les informations de ton compte et le parcours de tes personnages.")
+    .addFields(
+      {
+        name: "Compte",
+        value: "Nom Discord : **" + overview.displayName + "**\n" +
+          "Créé le : **" + overview.accountCreatedAt.toLocaleDateString("fr-FR") + "**\n" +
+          "État : **" + (overview.accountStatus === "active" ? "Actif" : overview.accountStatus === "suspended" ? "Suspendu" : "Fermé") + "**",
+        inline: false
+      },
+      {
+        name: "Personnage actif",
+        value: activeCharacter
+          ? "**" + activeCharacter.firstName + "** · " + activeCharacter.publicPseudonym + "\n" +
+            "Âge : " + activeCharacter.ageYears + " ans · Niveau : " + activeCharacter.level + "\n" +
+            "Genre : " + (activeCharacter.genderIdentity ?? "Non renseigné") + (activeCharacter.isOrphan ? " · Orphelin" : "")
+          : "Aucun personnage actif. Ton aventure n'a pas encore commencé.",
+        inline: false
+      },
+      {
+        name: "Historique",
+        value: "Personnages créés : **" + overview.totalCharacters + "** · Générations précédentes : **" + overview.deceasedCharacters + "**\n" +
+          (overview.recentCharacters.filter((character) => character.status === "deceased").length
+            ? overview.recentCharacters
+                .filter((character) => character.status === "deceased")
+                .slice(0, 3)
+                .map((character) => "• " + character.publicPseudonym + " · niveau " + character.level +
+                  (character.diedAt ? " · fin le " + character.diedAt.toLocaleDateString("fr-FR") : ""))
+                .join("\n")
+            : "Aucune génération précédente."),
+        inline: false
+      }
+    );
+
+  const action = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("etheria:start")
+      .setLabel(activeCharacter ? "Reprendre mon aventure" : "Créer mon personnage")
+      .setStyle(ButtonStyle.Primary)
+  );
+
+  return { embeds: [embed], components: [action] };
+}
 function creationButton() {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
@@ -191,6 +241,10 @@ function etheriaWelcomePayload() {
     new ButtonBuilder()
       .setCustomId("etheria:discover")
       .setLabel("Découvrir Etheria")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId("etheria:profile")
+      .setLabel("Mon espace")
       .setStyle(ButtonStyle.Secondary)
   );
 
@@ -1386,6 +1440,17 @@ export default {
 
     if (interaction.isChatInputCommand() && interaction.commandName === "etheria") {
       const subcommand = interaction.options.getSubcommand(false);
+      if (subcommand === "profil") {
+        await interaction.deferReply({ ephemeral: true });
+        try {
+          await interaction.editReply(await playerProfilePayload(interaction));
+        } catch (error) {
+          logger.error("Impossible de charger le profil du joueur.", error);
+          await interaction.editReply("Ton espace Etheria est temporairement indisponible. Les données sont intactes.");
+        }
+        return;
+      }
+
       if (subcommand === "rencontrer") {
         await interaction.deferReply({ ephemeral: true });
         try {
@@ -1691,6 +1756,17 @@ export default {
 
     if (interaction.isButton() && interaction.customId === "etheria:welcome") {
       await interaction.update(etheriaWelcomePayload());
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === "etheria:profile") {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        await interaction.editReply(await playerProfilePayload(interaction));
+      } catch (error) {
+        logger.error("Impossible de charger le profil du joueur.", error);
+        await interaction.editReply("Ton espace Etheria est temporairement indisponible. Les données sont intactes.");
+      }
       return;
     }
 
