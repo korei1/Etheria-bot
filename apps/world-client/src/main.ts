@@ -19,6 +19,7 @@ if (!canvas || !status || !cinematicFade || !cinematicSkip) {
   throw new Error("Éléments HTML requis introuvables pour initialiser Etheria.");
 }
 const fadeLayer = cinematicFade as HTMLElement;
+const cinematicSkipButton = cinematicSkip as HTMLButtonElement;
 
 const { scene } = createWorldScene();
 scene.add(createSylvariaTerrain());
@@ -36,7 +37,7 @@ let cinematicActive = shouldPlayIntro;
 let cinematicElapsed = 0;
 document.body.classList.toggle("cinematic-active", cinematicActive);
 fadeLayer.style.opacity = cinematicActive ? "1" : "0";
-cinematicSkip?.hidden = !cinematicActive;
+cinematicSkipButton.hidden = !cinematicActive;
 const ariaPreviewX = 18.7;
 const ariaPreviewZ = 0;
 const ariaGroundY = getSylvariaGroundHeight(ariaPreviewX, ariaPreviewZ);
@@ -118,7 +119,7 @@ window.addEventListener("blur", () => pressed.clear());
 function finishCinematic(): void {
   document.body.classList.remove("cinematic-active");
   fadeLayer.style.opacity = "0";
-  cinematicSkip?.hidden = true;
+  cinematicSkipButton.hidden = true;
   controls.enabled = true;
   pressed.clear();
 }
@@ -131,7 +132,7 @@ function skipCinematic(): void {
   finishCinematic();
 }
 
-cinematicSkip?.addEventListener("click", skipCinematic);
+cinematicSkipButton.addEventListener("click", skipCinematic);
 
 let ariaMixer: THREE.AnimationMixer | null = null;
 let ariaModel: THREE.Group | null = null;
@@ -281,7 +282,7 @@ function dispose(): void {
   document.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("keyup", onKeyUp);
-  cinematicSkip?.removeEventListener("click", skipCinematic);
+  cinematicSkipButton.removeEventListener("click", skipCinematic);
   controls.dispose();
   ariaMixer?.stopAllAction();
   renderer.dispose();
