@@ -5,6 +5,11 @@ export const etheriaCommand = new SlashCommandBuilder()
   .setDescription("Découvrir et commencer ton aventure dans Etheria.")
   .addSubcommand((subcommand) =>
     subcommand
+      .setName("profil")
+      .setDescription("Consulter ton compte et tes personnages Etheria.")
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName("rencontrer")
       .setDescription("Chercher un habitant présent dans ton lieu actuel.")
   )

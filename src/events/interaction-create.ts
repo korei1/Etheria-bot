@@ -14,6 +14,8 @@ import {
   type Interaction
 } from "discord.js";
 import { getOrCreateAccount } from "../modules/accounts/account-service.js";
+import { getPlayerCharacterHistory, getPlayerOverview } from "../modules/accounts/player-overview-service.js";
+import { getActiveQuestProgress } from "../modules/quests/quest-service.js";
 import {
   createCharacter,
   getActiveCharacter,
@@ -96,6 +98,229 @@ async function getAccount(interaction: Interaction) {
     providerUserId: interaction.user.id,
     displayName: interaction.user.globalName ?? interaction.user.username
   });
+}
+
+async function playerProfilePayload(interaction: Interaction) {
+  const account = await getAccount(interaction);
+  const overview = await getPlayerOverview(getDatabase(), account.accountId);
+  const activeCharacter = await getActiveCharacter(getDatabase(), account.accountId);
+
+  const embed = new EmbedBuilder()
+    .setTitle("Ton espace Etheria")
+    .setDescription("Retrouve ici les informations de ton compte et le parcours de tes personnages.")
+    .addFields(
+      {
+        name: "Compte",
+        value: "Nom Discord : **" + overview.displayName + "**\n" +
+          "Créé le : **" + overview.accountCreatedAt.toLocaleDateString("fr-FR") + "**\n" +
+          "État : **" + (overview.accountStatus === "active" ? "Actif" : overview.accountStatus === "suspended" ? "Suspendu" : "Fermé") + "**",
+        inline: false
+      },
+      {
+        name: "Personnage actif",
+        value: activeCharacter
+          ? "**" + activeCharacter.firstName + "** · " + activeCharacter.publicPseudonym + "\n" +
+            "Âge : " + activeCharacter.ageYears + " ans · Niveau : " + activeCharacter.level + "\n" +
+            "Genre : " + (activeCharacter.genderIdentity ?? "Non renseigné") + (activeCharacter.isOrphan ? " · Orphelin" : "")
+          : "Aucun personnage actif. Ton aventure n'a pas encore commencé.",
+        inline: false
+      },
+      {
+        name: "Historique",
+        value: "Personnages créés : **" + overview.totalCharacters + "** · Générations précédentes : **" + overview.deceasedCharacters + "**\n" +
+          (overview.recentCharacters.filter((character) => character.status === "deceased").length
+            ? overview.recentCharacters
+                .filter((character) => character.status === "deceased")
+                .slice(0, 3)
+                .map((character) => "• " + character.publicPseudonym + " · niveau " + character.level +
+                  (character.diedAt ? " · fin le " + character.diedAt.toLocaleDateString("fr-FR") : ""))
+                .join("\n")
+            : "Aucune génération précédente."),
+        inline: false
+      }
+    );
+
+  const action = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("etheria:start")
+      .setLabel(activeCharacter ? "Reprendre mon aventure" : "Créer mon personnage")
+      .setStyle(ButtonStyle.Primary),
+    ...(activeCharacter
+      ? [new ButtonBuilder()
+          .setCustomId("etheria:profile:character")
+          .setLabel("Mon personnage")
+          .setStyle(ButtonStyle.Secondary)]
+      : []),
+    new ButtonBuilder()
+      .setCustomId("etheria:profile:map")
+      .setLabel("Ma carte")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId("etheria:profile:progress")
+      .setLabel("Ma progression")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId("etheria:profile:history")
+      .setLabel("Mes générations")
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  return { embeds: [embed], components: [action] };
+}
+
+async function playerHistoryPayload(interaction: Interaction, offset = 0) {
+  const account = await getAccount(interaction);
+  const [overview, characters] = await Promise.all([
+    getPlayerOverview(getDatabase(), account.accountId),
+    getPlayerCharacterHistory(getDatabase(), account.accountId, offset, 5)
+  ]);
+  const lines = characters.map((character, index) => {
+    const status = character.status === "active" ? "Personnage actif" : "Génération précédente";
+    const end = character.diedAt
+      ? " · fin le " + character.diedAt.toLocaleDateString("fr-FR")
+      : "";
+    return (offset + index + 1) + ". **" + character.publicPseudonym + "** · " +
+      character.ageYears + " ans · niveau " + character.level + "\n" +
+      status + end;
+  });
+  const lastDisplayed = Math.min(offset + characters.length, overview.totalCharacters);
+  const range = overview.totalCharacters === 0
+    ? "Aucun personnage enregistré."
+    : "Affichage **" + (offset + 1) + " à " + lastDisplayed + "** sur **" + overview.totalCharacters + "**.";
+
+  const embed = new EmbedBuilder()
+    .setTitle("Tes générations")
+    .setDescription(
+      range + "\n\n" +
+      (lines.length ? lines.join("\n\n") : "Aucun personnage enregistré.")
+    )
+    .setFooter({ text: "Historique complet, du plus récent au plus ancien." });
+
+  const navigation = new ActionRowBuilder<ButtonBuilder>();
+  if (offset > 0) {
+    navigation.addComponents(
+      new ButtonBuilder()
+        .setCustomId("etheria:profile:history:" + Math.max(0, offset - 5))
+        .setLabel("Précédent")
+        .setStyle(ButtonStyle.Secondary)
+    );
+  }
+  if (offset + characters.length < overview.totalCharacters) {
+    navigation.addComponents(
+      new ButtonBuilder()
+        .setCustomId("etheria:profile:history:" + (offset + 5))
+        .setLabel("Suivant")
+        .setStyle(ButtonStyle.Primary)
+    );
+  }
+  const back = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("etheria:profile")
+      .setLabel("Retour à mon espace")
+      .setStyle(ButtonStyle.Secondary)
+  );
+  return {
+    embeds: [embed],
+    components: [
+      ...(navigation.components.length ? [navigation] : []),
+      back
+    ]
+  };
+}
+
+async function playerCharacterPayload(interaction: Interaction) {
+  const account = await getAccount(interaction);
+  const character = await getActiveCharacter(getDatabase(), account.accountId);
+  if (!character) {
+    return { content: "Aucun personnage actif n'est associé à ton compte." };
+  }
+
+  const quest = await getActiveQuestProgress(getDatabase(), character.id);
+  const questStep = quest?.currentStepKey === "reveil"
+    ? "Réveil"
+    : quest?.currentStepKey.replaceAll("_", " ");
+
+  const embed = new EmbedBuilder()
+    .setTitle("Dossier de personnage")
+    .setDescription("Les informations connues de ton personnage sont regroupées ici.")
+    .addFields(
+      { name: "Identité", value: "**" + character.firstName + "**\nPseudonyme public : **" + character.publicPseudonym + "**", inline: false },
+      { name: "Parcours", value: "Âge : **" + character.ageYears + " ans**\nNiveau : **" + character.level + "**\nStatut : **Actif**", inline: true },
+      { name: "Profil", value: "Genre : **" + (character.genderIdentity ?? "Non renseigné") + "**\n" + (character.isOrphan ? "Sans famille connue au départ" : "Situation familiale enregistrée"), inline: true },
+      { name: "Création", value: "Personnage créé le **" + character.createdAt.toLocaleDateString("fr-FR") + "**", inline: false },
+      { name: "Quête en cours", value: quest ? "**Suivre le vent**\nÉtape actuelle : **" + questStep + "**\nDernière mise à jour : " + quest.updatedAt.toLocaleDateString("fr-FR") : "Aucune quête active.", inline: false }
+    );
+
+  if (character.predecessorCharacterId) {
+    embed.addFields({
+      name: "Continuité familiale",
+      value: "Ce personnage est lié à une génération précédente. L'identifiant de filiation est conservé dans les données du compte.",
+      inline: false
+    });
+  }
+
+  const back = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("etheria:profile")
+      .setLabel("Retour à mon espace")
+      .setStyle(ButtonStyle.Secondary)
+  );
+  return { embeds: [embed], components: [back] };
+}
+
+async function playerDiscoveryPayload(interaction: Interaction, view: "map" | "progress") {
+  const account = await getAccount(interaction);
+  const state = await getPersistedDiscoveryState(getDatabase(), account.accountId);
+  const progress = getPersonalMapProgress(state, account.accountId);
+  const embed = new EmbedBuilder();
+
+  if (view === "progress") {
+    const labels: Record<string, string> = {
+      continent: "Continents",
+      country: "Pays",
+      administrative_area: "Territoires administratifs",
+      settlement: "Localités",
+      spawn_zone: "Zones de départ révélées",
+      geographic_feature: "Caractéristiques géographiques",
+      travel_link: "Liaisons découvertes"
+    };
+    const lines = Object.entries(progress.byKind)
+      .filter(([, count]) => count > 0)
+      .map(([kind, count]) => "• " + (labels[kind] ?? kind) + " : **" + count + "**");
+    embed
+      .setTitle("Ta progression dans Etheria")
+      .setDescription("Découvertes enregistrées : **" + progress.discoveredCount + "**\n\n" +
+        (lines.length ? lines.join("\n") : "Tu n'as pas encore enregistré de découverte."));
+  } else {
+    const labels: Record<string, string> = {
+      continent: "Continent",
+      country: "Pays",
+      administrative_area: "Territoire",
+      settlement: "Localité",
+      spawn_zone: "Zone de départ",
+      geographic_feature: "Lieu naturel",
+      travel_link: "Liaison"
+    };
+    const recent = [...state.records]
+      .sort((a, b) => b.discoveredAt.localeCompare(a.discoveredAt))
+      .slice(0, 15);
+    const entries = recent.map((record) =>
+      "• **" + (labels[record.targetKind] ?? record.targetKind) + "** : " +
+      record.targetKey.replaceAll("_", " ")
+    );
+    embed
+      .setTitle("Ta carte personnelle")
+      .setDescription((entries.length ? entries.join("\n") : "Ta carte est encore vierge. Les lieux apparaîtront au fil de tes découvertes.") +
+        (progress.discoveredCount > recent.length ? "\n\nEt " + (progress.discoveredCount - recent.length) + " autre(s) découverte(s)." : ""));
+  }
+
+  const back = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("etheria:profile")
+      .setLabel("Retour à mon espace")
+      .setStyle(ButtonStyle.Secondary)
+  );
+  return { embeds: [embed], components: [back] };
 }
 
 function creationButton() {
@@ -191,6 +416,10 @@ function etheriaWelcomePayload() {
     new ButtonBuilder()
       .setCustomId("etheria:discover")
       .setLabel("Découvrir Etheria")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId("etheria:profile")
+      .setLabel("Mon espace")
       .setStyle(ButtonStyle.Secondary)
   );
 
@@ -1386,6 +1615,17 @@ export default {
 
     if (interaction.isChatInputCommand() && interaction.commandName === "etheria") {
       const subcommand = interaction.options.getSubcommand(false);
+      if (subcommand === "profil") {
+        await interaction.deferReply({ ephemeral: true });
+        try {
+          await interaction.editReply(await playerProfilePayload(interaction));
+        } catch (error) {
+          logger.error("Impossible de charger le profil du joueur.", error);
+          await interaction.editReply("Ton espace Etheria est temporairement indisponible. Les données sont intactes.");
+        }
+        return;
+      }
+
       if (subcommand === "rencontrer") {
         await interaction.deferReply({ ephemeral: true });
         try {
@@ -1691,6 +1931,55 @@ export default {
 
     if (interaction.isButton() && interaction.customId === "etheria:welcome") {
       await interaction.update(etheriaWelcomePayload());
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === "etheria:profile") {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        await interaction.editReply(await playerProfilePayload(interaction));
+      } catch (error) {
+        logger.error("Impossible de charger le profil du joueur.", error);
+        await interaction.editReply("Ton espace Etheria est temporairement indisponible. Les données sont intactes.");
+      }
+      return;
+    }
+
+    if (interaction.isButton() && /^etheria:profile:history(?::\d+)?$/.test(interaction.customId)) {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        const offset = Number(interaction.customId.split(":")[3] ?? 0);
+        await interaction.editReply(await playerHistoryPayload(interaction, offset));
+      } catch (error) {
+        logger.error("Impossible de charger l'historique du joueur.", error);
+        await interaction.editReply("L'historique est temporairement indisponible. Les données sont intactes.");
+      }
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === "etheria:profile:character") {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        await interaction.editReply(await playerCharacterPayload(interaction));
+      } catch (error) {
+        logger.error("Impossible de charger le dossier du personnage.", error);
+        await interaction.editReply("Le dossier de ton personnage est temporairement indisponible. Les données sont intactes.");
+      }
+      return;
+    }
+
+    if (
+      interaction.isButton() &&
+      (interaction.customId === "etheria:profile:map" || interaction.customId === "etheria:profile:progress")
+    ) {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        const view = interaction.customId.endsWith(":map") ? "map" : "progress";
+        await interaction.editReply(await playerDiscoveryPayload(interaction, view));
+      } catch (error) {
+        logger.error("Impossible de charger les découvertes du joueur.", error);
+        await interaction.editReply("Tes découvertes sont temporairement indisponibles. Les données sont intactes.");
+      }
       return;
     }
 
