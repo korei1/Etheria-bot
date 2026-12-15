@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool } from "pg";
-import { getPlayerOverview } from "../src/modules/accounts/player-overview-service.js";
+import { getPlayerCharacterHistory, getPlayerOverview } from "../src/modules/accounts/player-overview-service.js";
 
 test("le profil regroupe le compte et les dernières générations", async () => {
   const accountCreatedAt = new Date("2026-12-01T10:00:00.000Z");
@@ -51,4 +51,46 @@ test("le profil signale un compte absent", async () => {
     getPlayerOverview(fakePool, "missing-account"),
     /compte Etheria est introuvable/
   );
+});
+
+
+test("l'historique des personnages utilise une pagination stable", async () => {
+  let receivedValues: unknown[] = [];
+  const fakePool = {
+    query: async (sql: string, values?: unknown[]) => {
+      assert.match(sql, /ORDER BY created_at DESC, id DESC/);
+      receivedValues = values ?? [];
+      return {
+        rows: [{
+          first_name: "Ari",
+          public_pseudonym: "Ariane",
+          age_years: 18,
+          level: 4,
+          status: "deceased",
+          created_at: new Date("2026-12-01T10:00:00.000Z"),
+          died_at: new Date("2026-12-10T10:00:00.000Z")
+        }]
+      };
+    }
+  } as unknown as Pool;
+
+  const characters = await getPlayerCharacterHistory(fakePool, "account-id", 5, 5);
+
+  assert.deepEqual(receivedValues, ["account-id", 5, 5]);
+  assert.equal(characters.length, 1);
+  assert.equal(characters[0]?.publicPseudonym, "Ariane");
+});
+
+test("la pagination de l'historique borne les valeurs invalides", async () => {
+  let receivedValues: unknown[] = [];
+  const fakePool = {
+    query: async (_sql: string, values?: unknown[]) => {
+      receivedValues = values ?? [];
+      return { rows: [] };
+    }
+  } as unknown as Pool;
+
+  await getPlayerCharacterHistory(fakePool, "account-id", -12, 100);
+
+  assert.deepEqual(receivedValues, ["account-id", 20, 0]);
 });
