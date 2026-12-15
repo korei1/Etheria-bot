@@ -15,6 +15,7 @@ import {
 } from "discord.js";
 import { getOrCreateAccount } from "../modules/accounts/account-service.js";
 import { getPlayerOverview } from "../modules/accounts/player-overview-service.js";
+import { getActiveQuestProgress } from "../modules/quests/quest-service.js";
 import {
   createCharacter,
   getActiveCharacter,
@@ -170,6 +171,11 @@ async function playerCharacterPayload(interaction: Interaction) {
     return { content: "Aucun personnage actif n'est associé à ton compte." };
   }
 
+  const quest = await getActiveQuestProgress(getDatabase(), character.id);
+  const questStep = quest?.currentStepKey === "reveil"
+    ? "Réveil"
+    : quest?.currentStepKey.replaceAll("_", " ");
+
   const embed = new EmbedBuilder()
     .setTitle("Dossier de personnage")
     .setDescription("Les informations connues de ton personnage sont regroupées ici.")
@@ -177,7 +183,8 @@ async function playerCharacterPayload(interaction: Interaction) {
       { name: "Identité", value: "**" + character.firstName + "**\nPseudonyme public : **" + character.publicPseudonym + "**", inline: false },
       { name: "Parcours", value: "Âge : **" + character.ageYears + " ans**\nNiveau : **" + character.level + "**\nStatut : **Actif**", inline: true },
       { name: "Profil", value: "Genre : **" + (character.genderIdentity ?? "Non renseigné") + "**\n" + (character.isOrphan ? "Sans famille connue au départ" : "Situation familiale enregistrée"), inline: true },
-      { name: "Création", value: "Personnage créé le **" + character.createdAt.toLocaleDateString("fr-FR") + "**", inline: false }
+      { name: "Création", value: "Personnage créé le **" + character.createdAt.toLocaleDateString("fr-FR") + "**", inline: false },
+      { name: "Quête en cours", value: quest ? "**Suivre le vent**\\nÉtape actuelle : **" + questStep + "**\\nDernière mise à jour : " + quest.updatedAt.toLocaleDateString("fr-FR") : "Aucune quête active.", inline: false }
     );
 
   if (character.predecessorCharacterId) {
