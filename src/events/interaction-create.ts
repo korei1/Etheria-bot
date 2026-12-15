@@ -1945,10 +1945,11 @@ export default {
       return;
     }
 
-    if (interaction.isButton() && /^etheria:profile:history(?::\\d+)?$/.test(interaction.customId)) {
+    if (interaction.isButton() && /^etheria:profile:history(?::\d+)?$/.test(interaction.customId)) {
       await interaction.deferReply({ ephemeral: true });
       try {
-        const offset = Number(interaction.customId.split(":")[3] ?? 0);\n        await interaction.editReply(await playerHistoryPayload(interaction, offset));
+        const offset = Number(interaction.customId.split(":")[3] ?? 0);
+        await interaction.editReply(await playerHistoryPayload(interaction, offset));
       } catch (error) {
         logger.error("Impossible de charger l'historique du joueur.", error);
         await interaction.editReply("L'historique est temporairement indisponible. Les données sont intactes.");
