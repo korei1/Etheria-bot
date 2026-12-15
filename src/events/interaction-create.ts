@@ -143,11 +143,75 @@ async function playerProfilePayload(interaction: Interaction) {
     new ButtonBuilder()
       .setCustomId("etheria:start")
       .setLabel(activeCharacter ? "Reprendre mon aventure" : "Créer mon personnage")
-      .setStyle(ButtonStyle.Primary)
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId("etheria:profile:map")
+      .setLabel("Ma carte")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId("etheria:profile:progress")
+      .setLabel("Ma progression")
+      .setStyle(ButtonStyle.Secondary)
   );
 
   return { embeds: [embed], components: [action] };
 }
+
+async function playerDiscoveryPayload(interaction: Interaction, view: "map" | "progress") {
+  const account = await getAccount(interaction);
+  const state = await getPersistedDiscoveryState(getDatabase(), account.accountId);
+  const progress = getPersonalMapProgress(state, account.accountId);
+  const embed = new EmbedBuilder();
+
+  if (view === "progress") {
+    const labels: Record<string, string> = {
+      continent: "Continents",
+      country: "Pays",
+      administrative_area: "Territoires administratifs",
+      settlement: "Localités",
+      spawn_zone: "Zones de départ révélées",
+      geographic_feature: "Caractéristiques géographiques",
+      travel_link: "Liaisons découvertes"
+    };
+    const lines = Object.entries(progress.byKind)
+      .filter(([, count]) => count > 0)
+      .map(([kind, count]) => "• " + (labels[kind] ?? kind) + " : **" + count + "**");
+    embed
+      .setTitle("Ta progression dans Etheria")
+      .setDescription("Découvertes enregistrées : **" + progress.discoveredCount + "**\n\n" +
+        (lines.length ? lines.join("\n") : "Tu n'as pas encore enregistré de découverte."));
+  } else {
+    const labels: Record<string, string> = {
+      continent: "Continent",
+      country: "Pays",
+      administrative_area: "Territoire",
+      settlement: "Localité",
+      spawn_zone: "Zone de départ",
+      geographic_feature: "Lieu naturel",
+      travel_link: "Liaison"
+    };
+    const recent = [...state.records]
+      .sort((a, b) => b.discoveredAt.localeCompare(a.discoveredAt))
+      .slice(0, 15);
+    const entries = recent.map((record) =>
+      "• **" + (labels[record.targetKind] ?? record.targetKind) + "** : " +
+      record.targetKey.replaceAll("_", " ")
+    );
+    embed
+      .setTitle("Ta carte personnelle")
+      .setDescription((entries.length ? entries.join("\n") : "Ta carte est encore vierge. Les lieux apparaîtront au fil de tes découvertes.") +
+        (progress.discoveredCount > recent.length ? "\n\nEt " + (progress.discoveredCount - recent.length) + " autre(s) découverte(s)." : ""));
+  }
+
+  const back = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("etheria:profile")
+      .setLabel("Retour à mon espace")
+      .setStyle(ButtonStyle.Secondary)
+  );
+  return { embeds: [embed], components: [back] };
+}
+
 function creationButton() {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
@@ -1766,6 +1830,21 @@ export default {
       } catch (error) {
         logger.error("Impossible de charger le profil du joueur.", error);
         await interaction.editReply("Ton espace Etheria est temporairement indisponible. Les données sont intactes.");
+      }
+      return;
+    }
+
+    if (
+      interaction.isButton() &&
+      (interaction.customId === "etheria:profile:map" || interaction.customId === "etheria:profile:progress")
+    ) {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        const view = interaction.customId.endsWith(":map") ? "map" : "progress";
+        await interaction.editReply(await playerDiscoveryPayload(interaction, view));
+      } catch (error) {
+        logger.error("Impossible de charger les découvertes du joueur.", error);
+        await interaction.editReply("Tes découvertes sont temporairement indisponibles. Les données sont intactes.");
       }
       return;
     }
