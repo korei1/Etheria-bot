@@ -146,8 +146,7 @@ void loadAriaCharacter()
 function resize(): void {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  cinematicIntro.camera.aspect = window.innerWidth / window.innerHeight;
-  cinematicIntro.camera.updateProjectionMatrix();
+  cinematicIntro.resize(window.innerWidth / window.innerHeight);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 }
@@ -230,7 +229,12 @@ function render(): void {
       | undefined;
     if (pondShader?.uniforms.uPondTime) pondShader.uniforms.uPondTime.value = windTime;
   }
-  renderer.render(scene, cinematicActive ? cinematicIntro.camera : camera);
+  if (cinematicActive) {
+    const useMap = cinematicIntro.isMapScene(cinematicElapsed);
+    renderer.render(useMap ? cinematicIntro.mapScene : scene, useMap ? cinematicIntro.mapCamera : cinematicIntro.camera);
+  } else {
+    renderer.render(scene, camera);
+  }
   animationFrame = window.requestAnimationFrame(render);
 }
 
