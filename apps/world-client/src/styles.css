@@ -90,6 +90,35 @@ body.cinematic-active #cinematic-fade {
   transition: none;
 }
 
+.cinematic-skip {
+  position: fixed;
+  z-index: 20;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  border: 1px solid rgb(238 244 235 / 38%);
+  border-radius: 999px;
+  padding: 11px 17px;
+  background: rgb(12 20 15 / 78%);
+  color: #f0f3ed;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+}
+
+.cinematic-skip:hover {
+  background: rgb(35 52 40 / 92%);
+}
+
+.cinematic-skip:focus-visible {
+  outline: 2px solid #d5e6cf;
+  outline-offset: 3px;
+}
+
+.cinematic-skip[hidden] {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #cinematic-fade {
     transition-duration: 0.01ms;
