@@ -31,10 +31,10 @@ let persistentAdminStore = false;
 
 function loadBootstrapUsers(): AdminUser[] {
   const raw = process.env.ADMIN_USERS_JSON;
-  if (!raw) throw new Error("ADMIN_USERS_JSON est obligatoire pour activer le panneau.");
+  if (!raw) return [];
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new Error("ADMIN_USERS_JSON doit contenir un tableau JSON valide."); }
-  if (!Array.isArray(parsed) || parsed.length === 0) throw new Error("ADMIN_USERS_JSON doit contenir au moins un compte.");
+  if (!Array.isArray(parsed)) throw new Error("ADMIN_USERS_JSON doit contenir un tableau de comptes.");
   const users = parsed.map((entry: unknown): AdminUser => {
     if (!entry || typeof entry !== "object") throw new Error("Configuration de compte administrateur invalide.");
     const item = entry as Record<string, unknown>;
@@ -47,7 +47,6 @@ function loadBootstrapUsers(): AdminUser[] {
     return { username, role, passwordHash: hashPassword(password) };
   });
   if (new Set(users.map((user) => user.username)).size !== users.length) throw new Error("Les noms d'utilisateur administrateur doivent être uniques.");
-  if (!users.some((user) => user.role === "owner")) throw new Error("Au moins un compte propriétaire est obligatoire.");
   return users;
 }
 function hashPassword(password: string): string {
@@ -64,13 +63,20 @@ function verifyPassword(password: string, encoded: string): boolean {
 async function initializeAdminStore(): Promise<void> {
   const check = await pool.query<{ exists: boolean }>("SELECT to_regclass('public.admin_users') IS NOT NULL AS exists");
   persistentAdminStore = check.rows[0]?.exists === true;
-  if (!persistentAdminStore) return;
+  if (!persistentAdminStore) {
+    if (!BOOTSTRAP_USERS.length || !BOOTSTRAP_USERS.some((user) => user.role === "owner")) {
+      throw new Error("Sans la migration 0036, ADMIN_USERS_JSON doit définir au moins un propriétaire.");
+    }
+    return;
+  }
   for (const user of BOOTSTRAP_USERS) {
     await pool.query(
       "INSERT INTO admin_users (username, role, password_hash, created_by) VALUES ($1, $2, $3, 'bootstrap') ON CONFLICT (username) DO NOTHING",
       [user.username, user.role, user.passwordHash]
     );
   }
+  const owners = await pool.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM admin_users WHERE role='owner' AND is_active=TRUE");
+  if (owners.rows[0]?.count < 1) throw new Error("La base doit conserver au moins un compte propriétaire actif.");
 }
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
