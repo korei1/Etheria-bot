@@ -29,12 +29,12 @@ async function loadAudit(){const data=await api("/api/audit");document.getElemen
 async function loadWorldClock(){
  const data=await api("/api/world-clock");
  const form=document.getElementById("world-clock-form");
- const controls=form.querySelectorAll("input,button");
+ const controls=form.querySelectorAll("input,button[type=submit]");
  if(!data.available||!data.configured){
   document.getElementById("world-clock-state").textContent="Migration 0032 requise";
   document.getElementById("world-clock-date").textContent="Horloge non disponible";
   document.getElementById("world-clock-meta").textContent="La migration 0032 crée l'horloge persistante. Elle doit être appliquée séparément après vérification de la base.";
-  controls.forEach(el=>el.disabled=true);
+  controls.forEach(el=>el.disabled=true);document.getElementById("world-clock-refresh").disabled=false;
   return;
  }
  document.getElementById("world-clock-state").textContent=data.isPaused?"En pause":"En fonctionnement";
