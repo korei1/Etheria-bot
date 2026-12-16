@@ -45,8 +45,8 @@ function loadUsers(): AdminUser[] {
 }
 
 const users = loadUsers();
-const sessionSecret = process.env.ADMIN_SESSION_SECRET;
-if (!sessionSecret || sessionSecret.length < 32) throw new Error("ADMIN_SESSION_SECRET doit contenir au moins 32 caractères aléatoires.");
+const sessionSecret = process.env.ADMIN_SESSION_SECRET ?? "";
+if (sessionSecret.length < 32) throw new Error("ADMIN_SESSION_SECRET doit contenir au moins 32 caractères aléatoires.");
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL est obligatoire pour le panneau d'administration.");
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 8_000, application_name: "etheria-admin" });
 const sessions = new Map<string, Session>();
