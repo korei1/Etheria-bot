@@ -322,7 +322,7 @@ async function getLawMeta(includeSecret: boolean): Promise<Record<string, unknow
     ? (await pool.query(
       "SELECT a.id,a.display_name,a.country_id,a.area_type FROM world_administrative_areas a " +
       "JOIN countries c ON c.id=a.country_id " +
-      "WHERE a.editorial_status <> 'retired' AND ($1::boolean OR (c.is_secret=FALSE AND a.visibility='public')) ORDER BY a.display_name",
+      "WHERE a.editorial_status <> 'retired' AND ($1::boolean OR (c.is_secret=FALSE AND c.continent_key IS DISTINCT FROM 'umbrelune' AND a.visibility='public')) ORDER BY a.display_name",
       [includeSecret]
     )).rows
     : [];
@@ -433,7 +433,7 @@ async function getAudit(includeSecret:boolean): Promise<Array<Record<string, unk
   if(includeSecret)return result.rows;
   const hidden = new Map<string,Set<string>>();
   const addHidden = (type:string, ids:string[]) => hidden.set(type,new Set(ids));
-  if(await tableExists("countries"))addHidden("country",(await pool.query("SELECT id::text FROM countries WHERE is_secret=TRUE")).rows.map(row=>String(row.id)));
+  if(await tableExists("countries"))addHidden("country",(await pool.query("SELECT id::text FROM countries WHERE is_secret=TRUE OR continent_key='umbrelune'")).rows.map(row=>String(row.id)));
   if(await tableExists("world_laws"))addHidden("law",(await pool.query("SELECT l.id::text FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id WHERE c.is_secret=TRUE OR c.continent_key='umbrelune' OR a.visibility='discovery_locked'")).rows.map(row=>String(row.id)));
   if(await tableExists("world_institutions"))addHidden("institution",(await pool.query("SELECT i.id::text FROM world_institutions i LEFT JOIN countries c ON c.id=i.country_id WHERE i.visibility<>'public' OR c.continent_key='umbrelune' OR c.is_secret=TRUE")).rows.map(row=>String(row.id)));
   if(await tableExists("companion_species_catalog")&&await tableExists("companion_regions"))addHidden("companion_species",(await pool.query("SELECT s.species_key FROM companion_species_catalog s JOIN companion_regions r ON r.region_key=s.region_key WHERE r.visibility<>'public'")).rows.map(row=>String(row.species_key)));
