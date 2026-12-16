@@ -187,6 +187,7 @@ async function getOverview(): Promise<Record<string, unknown>> {
     metrics: [
       metric("Comptes joueurs", count("accounts"), "users"),
       metric("Personnages actifs", await tableExists("characters") ? await scalarCount("SELECT COUNT(*) FROM characters WHERE status='active'") : null, "user-round"),
+      metric("Personnages décédés", await tableExists("characters") ? await scalarCount("SELECT COUNT(*) FROM characters WHERE status='deceased'") : null, "user-round"),
       metric("Compagnons", count("companion_instances"), "paw-print"),
       metric("Transactions", count("currency_transactions"), "coins")
     ]
@@ -196,6 +197,20 @@ async function scalarCount(sql: string): Promise<number> {
   const result = await pool.query<{ count: string }>(sql);
   return Number(result.rows[0]?.count ?? 0);
 }
+
+async function getActivityStats():Promise<Record<string,unknown>>{
+  const days=14,now=new Date(),start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()-days+1));
+  const keys=Array.from({length:days},(_,i)=>new Date(start.getTime()+i*86400000).toISOString().slice(0,10));
+  const series:Record<string,number[]>={accounts:Array(days).fill(0),characters:Array(days).fill(0),transactions:Array(days).fill(0)};
+  const sources=[["accounts","accounts"],["characters","characters"],["currency_transactions","transactions"]] as const;
+  for(const [table,key] of sources){
+    if(!(await tableExists(table)))continue;
+    const result=await pool.query("SELECT created_at::date::text AS day,COUNT(*)::int AS count FROM public."+table+" WHERE created_at >= $1 GROUP BY created_at::date",[start.toISOString()]);
+    for(const row of result.rows){const index=keys.indexOf(String(row.day).slice(0,10));if(index>=0)series[key][index]=Number(row.count);}
+  }
+  return {days:keys,series};
+}
+
 async function getPlayers(): Promise<Array<Record<string, unknown>>> {
   if (!(await tableExists("accounts"))) return [];
   const profiles = await tableExists("player_profiles");
@@ -558,6 +573,7 @@ const server = createServer(async (req,res)=>{
     }
     if (url.pathname.startsWith("/api/") && !getSession(req)) { sendJson(res,401,{error:"Authentification requise."}); return; }
     if (method === "GET" && url.pathname === "/api/overview") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getOverview()); return; }
+    if (method === "GET" && url.pathname === "/api/stats/activity") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getActivityStats()); return; }
     if (method === "GET" && url.pathname === "/api/players") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{players:await getPlayers()}); return; }
     if (method === "GET" && url.pathname === "/api/schema") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{columns:await getSchema()}); return; }
     if (method === "GET" && url.pathname === "/api/diagnostics") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getDiagnostics()); return; }
