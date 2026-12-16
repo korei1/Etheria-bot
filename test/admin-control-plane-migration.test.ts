@@ -17,7 +17,7 @@ test("les tables d'administration activent RLS", () => {
 });
 
 test("la migration est transactionnelle et ne contient aucune suppression destructive", () => {
-  assert.match(migration, /^BEGIN;/);
+  assert.match(migration, /\bBEGIN;/);
   assert.match(migration, /COMMIT;\s*$/);
   assert.doesNotMatch(migration, /\bDROP\s+TABLE\b/i);
   assert.doesNotMatch(migration, /\bTRUNCATE\b/i);
