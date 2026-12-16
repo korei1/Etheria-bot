@@ -17,11 +17,14 @@ Application web privée, indépendante de Discord, destinée au propriétaire du
 ### Supervision et statistiques
 - État du serveur et de PostgreSQL, latence, volumes de tables.
 - Comptes, personnages actifs/décédés, compagnons et transactions.
+- Joueurs actifs sur 7 jours et total des Teas en circulation, sans modification des soldes.
 - Activité quotidienne sur 14 jours : créations de comptes, personnages et transactions.
 - Consultation des joueurs et inspection du schéma.
 - Diagnostics de présence des tables, RLS et état de préparation des sauvegardes.
 
 ### Administration du monde
+- Lecture, pause/reprise et réglage explicite de la vitesse de l’horloge mondiale, avec conservation du temps écoulé, contrôle de révision et journalisation.
+- Affichage de l’année, du cycle, du jour et de l’heure Etheria depuis le compteur mondial persistant.
 - Création, modification, publication et archivage de lois internationales, nationales et locales.
 - Gestion du registre des institutions et de leurs compétences.
 - Modification des noms/capitales des pays publics et disponibilité comme pays d'origine. Les pays secrets restent masqués ; leur modification est réservée au propriétaire.
