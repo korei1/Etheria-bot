@@ -2,7 +2,7 @@ import "dotenv/config";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { Pool } from "pg";
 
 type Role = "owner" | "developer";
@@ -45,7 +45,8 @@ function loadUsers(): AdminUser[] {
 }
 
 const users = loadUsers();
-if (!process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET.length < 32) throw new Error("ADMIN_SESSION_SECRET doit contenir au moins 32 caractères aléatoires.");
+const sessionSecret = process.env.ADMIN_SESSION_SECRET;
+if (!sessionSecret || sessionSecret.length < 32) throw new Error("ADMIN_SESSION_SECRET doit contenir au moins 32 caractères aléatoires.");
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL est obligatoire pour le panneau d'administration.");
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 8_000, application_name: "etheria-admin" });
 const sessions = new Map<string, Session>();
@@ -71,8 +72,14 @@ function getCookie(req: IncomingMessage, name: string): string | undefined {
   return undefined;
 }
 function getSession(req: IncomingMessage): { token: string; session: Session } | undefined {
-  const token = getCookie(req, SESSION_COOKIE);
-  if (!token) return undefined;
+  const signed = getCookie(req, SESSION_COOKIE);
+  if (!signed) return undefined;
+  const [token, signature] = signed.split(".");
+  if (!token || !signature) return undefined;
+  const expected = createHmac("sha256", sessionSecret).update(token).digest("base64url");
+  const suppliedBytes = Buffer.from(signature);
+  const expectedBytes = Buffer.from(expected);
+  if (suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes, expectedBytes)) return undefined;
   const session = sessions.get(token);
   if (!session) return undefined;
   if (session.expiresAt <= Date.now()) { sessions.delete(token); return undefined; }
@@ -200,9 +207,10 @@ const server = createServer(async (req, res) => {
       if (!user || !verifyPassword(password, user)) { recordFailedLogin(ip); sendJson(res, 401, { error: "Identifiants incorrects." }); return; }
       loginAttempts.delete(ip);
       const token = randomBytes(32).toString("base64url");
+      const signedToken = token + "." + createHmac("sha256", sessionSecret).update(token).digest("base64url");
       const session: Session = { username: user.username, role: user.role, csrfToken: randomBytes(32).toString("base64url"), expiresAt: Date.now() + SESSION_DURATION_MS };
       sessions.set(token, session);
-      setSessionCookie(res, token);
+      setSessionCookie(res, signedToken);
       sendJson(res, 200, { authenticated: true, username: session.username, role: session.role, csrfToken: session.csrfToken });
       return;
     }
