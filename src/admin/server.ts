@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { Pool } from "pg";
+import { updatePersistedSpeciesDefinition } from "../modules/companions/companion-species-catalog-repository.js";
 
 type Role = "owner" | "developer";
 interface AdminUser { username: string; role: Role; passwordHash: string; }
@@ -488,17 +489,23 @@ async function saveCompanionSpecies(key:string,body:Record<string,unknown>,actor
   if(!(await tableExists("companion_species_catalog")))throw new Error("Appliquez la migration 0023 pour activer le catalogue des espèces.");
   const name=typeof body.displayName==="string"?body.displayName.trim():"";
   const region=typeof body.regionKey==="string"?body.regionKey:"";
-  const element=body.element,status=body.editorialStatus,availability=body.availabilityStatus;
+  const element=typeof body.element==="string"?body.element:"";
+  const status=body.editorialStatus,availability=body.availabilityStatus;
+  const expectedRevision=Number(body.expectedRevision);
   if(name.length<2||name.length>100)throw new Error("Nom d'espèce invalide.");
-  if(!["eau","feu","electrique","terre","air","magie","psy","ombre"].includes(String(element)))throw new Error("Élément invalide.");
   if(!["draft","approved"].includes(String(status)))throw new Error("Statut éditorial invalide.");
   if(!["unavailable","discoverable","available","retired"].includes(String(availability)))throw new Error("Disponibilité invalide.");
-  if(status==="draft"&&availability!=="unavailable")throw new Error("Une espèce en brouillon doit rester indisponible.");
-  const before=await pool.query("SELECT * FROM companion_species_catalog WHERE species_key=$1",[key]);if(!before.rowCount)throw new Error("Espèce introuvable.");
-  const result=await pool.query("UPDATE companion_species_catalog SET display_name=$2,region_key=$3,element=$4,editorial_status=$5,availability_status=$6,revision=revision+1,updated_at=NOW() WHERE species_key=$1 RETURNING *",[key,name,region,element,status,availability]);
-  const action=before.rows[0].availability_status!==availability?"species_availability_changed":"species_updated";
-  await pool.query("INSERT INTO companion_species_admin_events(action,entity_type,entity_key,revision,before_state,after_state) VALUES($1,'species',$2,$3,$4::jsonb,$5::jsonb)",[action,key,result.rows[0].revision,JSON.stringify(before.rows[0]),JSON.stringify(result.rows[0])]);
-  await audit(actor,"update","companion_species",key,before.rows[0],result.rows[0],req);return result.rows[0];
+  const before=await pool.query("SELECT * FROM companion_species_catalog WHERE species_key=$1",[key]);
+  if(!before.rowCount)throw new Error("Espèce introuvable.");
+  const result=await updatePersistedSpeciesDefinition(pool,{
+    speciesKey:key,displayName:name,regionKey:region,element,
+    editorialStatus:status as "draft"|"approved",
+    availabilityStatus:availability as "unavailable"|"discoverable"|"available"|"retired",
+    expectedRevision
+  });
+  const after=await pool.query("SELECT * FROM companion_species_catalog WHERE species_key=$1",[key]);
+  await audit(actor,"update","companion_species",key,before.rows[0],after.rows[0],req);
+  return {...after.rows[0],revision:result.revision};
 }
 
 
@@ -548,6 +555,7 @@ function handleError(error: unknown, res: ServerResponse): void {
   const dbCode = typeof error === "object" && error !== null && "code" in error ? String((error as {code:unknown}).code) : "";
   const message = error instanceof Error ? error.message : "Erreur interne.";
   if (dbCode === "23505") { sendJson(res,409,{error:"Cette clé existe déjà."}); return; }
+  if (message.includes("a changé")) { sendJson(res,409,{error:message}); return; }
   if (dbCode === "23503" || dbCode === "23514" || dbCode === "22P02") { sendJson(res,400,{error:"Les données ne respectent pas les contraintes de la base."}); return; }
   if (message.includes("introuvable") || message.includes("Appliquez la migration") || message.includes("invalide") || message.includes("obligatoire") || message.includes("doit contenir") || message.includes("Vous ne pouvez pas") || message.includes("Il doit rester")) { sendJson(res,400,{error:message}); return; }
   console.error("[ADMIN] Requête échouée :", message);
