@@ -472,6 +472,35 @@ async function saveCompanionSpecies(key:string,body:Record<string,unknown>,actor
   await audit(actor,"update","companion_species",key,before.rows[0],result.rows[0],req);return result.rows[0];
 }
 
+
+async function rollbackAuditEntry(id:string,actor:string,req:IncomingMessage):Promise<void>{
+  if(!persistentAdminStore)throw new Error("Appliquez la migration 0036 pour activer le journal.");
+  const entry=await pool.query("SELECT * FROM admin_audit_log WHERE id=$1",[id]);
+  if(!entry.rowCount)throw new Error("Entrée d'audit introuvable.");
+  const log=entry.rows[0],before=log.before_data as Record<string,unknown>|null;
+  if(!before)throw new Error("Cette action ne possède pas d'état précédent restaurable.");
+  let current:unknown=null,restored:unknown=null;
+  if(log.resource_type==="setting"){
+    const namespace=String(before.namespace),key=String(before.setting_key);
+    const now=await pool.query("SELECT * FROM admin_settings WHERE namespace=$1 AND setting_key=$2",[namespace,key]);current=now.rows[0]??null;
+    const result=await pool.query("INSERT INTO admin_settings(namespace,setting_key,value,description,revision,updated_by) VALUES($1,$2,$3::jsonb,$4,1,$5) ON CONFLICT(namespace,setting_key) DO UPDATE SET value=EXCLUDED.value,description=EXCLUDED.description,revision=admin_settings.revision+1,updated_by=EXCLUDED.updated_by,updated_at=NOW() RETURNING *",[namespace,key,JSON.stringify(before.value),before.description??null,actor]);restored=result.rows[0];
+  }else if(log.resource_type==="law"){
+    const now=await pool.query("SELECT * FROM world_laws WHERE id=$1",[log.resource_id]);if(!now.rowCount)throw new Error("La loi a été supprimée et ne peut pas être restaurée ici.");current=now.rows[0];
+    const result=await pool.query("UPDATE world_laws SET law_key=$2,title=$3,scope=$4,country_id=$5,administrative_area_id=$6,status=$7,summary=$8,content=$9,sanctions=$10::jsonb,effective_at=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 RETURNING *",[log.resource_id,before.law_key,before.title,before.scope,before.country_id,before.administrative_area_id,before.status,before.summary,before.content,JSON.stringify(before.sanctions??[]),before.effective_at,actor]);restored=result.rows[0];
+  }else if(log.resource_type==="institution"){
+    const now=await pool.query("SELECT * FROM world_institutions WHERE id=$1",[log.resource_id]);if(!now.rowCount)throw new Error("L'institution a été supprimée et ne peut pas être restaurée ici.");current=now.rows[0];
+    const result=await pool.query("UPDATE world_institutions SET institution_key=$2,display_name=$3,institution_type=$4,jurisdiction=$5,country_id=$6,administrative_area_id=$7,visibility=$8,editorial_status=$9,authority_scope=$10,description=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 RETURNING *",[log.resource_id,before.institution_key,before.display_name,before.institution_type,before.jurisdiction,before.country_id,before.administrative_area_id,before.visibility,before.editorial_status,before.authority_scope,before.description,actor]);restored=result.rows[0];
+  }else if(log.resource_type==="country"){
+    const now=await pool.query("SELECT * FROM countries WHERE id=$1",[log.resource_id]);if(!now.rowCount)throw new Error("Le pays est introuvable.");current=now.rows[0];
+    const result=await pool.query("UPDATE countries SET display_name=$2,capital_name=$3,is_origin_available=$4 WHERE id=$1 RETURNING id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available",[log.resource_id,before.display_name,before.capital_name,before.is_origin_available]);restored=result.rows[0];
+  }else if(log.resource_type==="companion_species"){
+    const key=String(log.resource_id);const now=await pool.query("SELECT * FROM companion_species_catalog WHERE species_key=$1",[key]);if(!now.rowCount)throw new Error("L'espèce est introuvable.");current=now.rows[0];
+    const result=await pool.query("UPDATE companion_species_catalog SET display_name=$2,region_key=$3,element=$4,editorial_status=$5,availability_status=$6,revision=revision+1,updated_at=NOW() WHERE species_key=$1 RETURNING *",[key,before.display_name,before.region_key,before.element,before.editorial_status,before.availability_status]);restored=result.rows[0];
+    await pool.query("INSERT INTO companion_species_admin_events(action,entity_type,entity_key,revision,before_state,after_state) VALUES('species_updated','species',$1,$2,$3::jsonb,$4::jsonb)",[key,restored.revision,JSON.stringify(current),JSON.stringify(restored)]);
+  }else throw new Error("La restauration de cette catégorie n'est pas prise en charge.");
+  await audit(actor,"rollback",String(log.resource_type),String(log.resource_id),current,restored,req);
+}
+
 async function serveStatic(pathname: string, res: ServerResponse): Promise<void> {
   const files: Record<string, { file: string; type: string }> = {
     "/": { file: "index.html", type: "text/html; charset=utf-8" },
@@ -553,6 +582,10 @@ const server = createServer(async (req,res)=>{
       const actor=requireMutation(req,res); if(!actor)return;
       const setting=await upsertSetting(await readJson(req),actor.username,req); sendJson(res,200,{setting}); return;
     }
+
+    const rollbackMatch=url.pathname.match(/^\/api\/audit\/([0-9]+)\/rollback$/);
+    if(rollbackMatch&&method==="POST"){const actor=requireMutation(req,res);if(!actor)return;if(actor.role!=="owner"){sendJson(res,403,{error:"Accès propriétaire requis pour restaurer une modification."});return;}await rollbackAuditEntry(rollbackMatch[1],actor.username,req);sendJson(res,200,{restored:true});return;}
+
     if (method === "GET" && url.pathname === "/api/audit") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{entries:await getAudit()}); return; }
     if (method === "GET" && url.pathname === "/api/admin-users") {
       requireOwner(req,res); if(res.headersSent)return; sendJson(res,200,{users:await listAdminUsers(),persistent:persistentAdminStore}); return;
