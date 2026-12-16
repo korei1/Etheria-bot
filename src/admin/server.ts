@@ -245,16 +245,30 @@ async function getDiagnostics(): Promise<Record<string, unknown>> {
   ];
   return { checkedAt: new Date().toISOString(), checks, presentTables: present, missingTables: missing, note: "Diagnostic en lecture seule. Aucune migration, correction ou sauvegarde n'est lancée depuis cette page." };
 }
-async function getLaws(): Promise<Array<Record<string, unknown>>> {
+async function getLaws(includeSecret: boolean): Promise<Array<Record<string, unknown>>> {
   if (!(await tableExists("world_laws"))) return [];
   const result = await pool.query(
-    "SELECT l.id,l.law_key,l.title,l.scope,l.status,l.summary,l.content,l.sanctions,l.effective_at,l.revision,l.country_id,l.administrative_area_id,l.created_at,l.updated_at,c.display_name AS country_name,a.display_name AS area_name FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id ORDER BY l.updated_at DESC"
+    "SELECT l.id,l.law_key,l.title,l.scope,l.status,l.summary,l.content,l.sanctions,l.effective_at,l.revision,l.country_id,l.administrative_area_id,l.created_at,l.updated_at," +
+    "CASE WHEN c.is_secret=TRUE AND $1::boolean=FALSE THEN 'Pays secret' ELSE c.display_name END AS country_name," +
+    "CASE WHEN $1::boolean=FALSE AND (c.is_secret=TRUE OR a.visibility='discovery_locked') THEN 'Territoire non communiqué' ELSE a.display_name END AS area_name " +
+    "FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id " +
+    "LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id ORDER BY l.updated_at DESC",
+    [includeSecret]
   );
   return result.rows;
 }
-async function getLawMeta(): Promise<Record<string, unknown>> {
-  const countries = await tableExists("countries") ? (await pool.query("SELECT id,display_name,continent_name,is_secret FROM countries ORDER BY continent_name,display_name")).rows : [];
-  const areas = await tableExists("world_administrative_areas") ? (await pool.query("SELECT id,display_name,country_id,area_type FROM world_administrative_areas WHERE editorial_status <> 'retired' ORDER BY display_name")).rows : [];
+async function getLawMeta(includeSecret: boolean): Promise<Record<string, unknown>> {
+  const countries = await tableExists("countries")
+    ? (await pool.query("SELECT id,display_name,continent_name,is_secret FROM countries WHERE ($1::boolean OR is_secret=FALSE) ORDER BY continent_name,display_name", [includeSecret])).rows
+    : [];
+  const areas = await tableExists("world_administrative_areas")
+    ? (await pool.query(
+      "SELECT a.id,a.display_name,a.country_id,a.area_type FROM world_administrative_areas a " +
+      "JOIN countries c ON c.id=a.country_id " +
+      "WHERE a.editorial_status <> 'retired' AND ($1::boolean OR (c.is_secret=FALSE AND a.visibility='public')) ORDER BY a.display_name",
+      [includeSecret]
+    )).rows
+    : [];
   return { countries, areas, available: await tableExists("world_laws") };
 }
 function validateSetting(body: Record<string, unknown>): { namespace: string; key: string; value: unknown; description: string | null } {
@@ -421,10 +435,14 @@ async function authenticate(username: string, password: string): Promise<{userna
   return user && verifyPassword(password,user.passwordHash) ? {username:user.username,role:user.role} : null;
 }
 
-async function getCountries(): Promise<Array<Record<string,unknown>>> {
+async function getCountries(includeSecret:boolean): Promise<Array<Record<string,unknown>>> {
   if (!(await tableExists("countries"))) return [];
-  const result=await pool.query("SELECT id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available,admin_revision FROM countries ORDER BY continent_name,display_name NULLS LAST,slug");
-  return result.rows.map(row=>({...row,display_name:row.is_secret?"Pays secret":row.display_name,capital_name:row.is_secret?"Non communiqué":row.capital_name}));
+  const result=await pool.query(
+    "SELECT id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available,admin_revision " +
+    "FROM countries WHERE ($1::boolean OR is_secret=FALSE) ORDER BY continent_name,display_name NULLS LAST,slug",
+    [includeSecret]
+  );
+  return result.rows;
 }
 async function updateCountry(id:string,body:Record<string,unknown>,actor:Session,req:IncomingMessage):Promise<Record<string,unknown>> {
   const before=await pool.query("SELECT * FROM countries WHERE id=$1",[id]);
@@ -466,10 +484,15 @@ function validateInstitution(body:Record<string,unknown>):Record<string,unknown>
   if(!["public","discovery_locked"].includes(String(visibility))||!["draft","approved","retired"].includes(String(status)))throw new Error("Visibilité ou statut invalide.");
   return {key,name,type,jurisdiction,countryId,areaId,visibility,status,authorityScope:typeof body.authorityScope==="string"?body.authorityScope.slice(0,2000):"",description:typeof body.description==="string"?body.description.slice(0,8000):""};
 }
-async function getInstitutions():Promise<Array<Record<string,unknown>>>{
+async function getInstitutions(includeSecret:boolean):Promise<Array<Record<string,unknown>>>{
   if(!(await tableExists("world_institutions")))return[];
-  const result=await pool.query("SELECT i.*,c.display_name AS country_name,a.display_name AS area_name FROM world_institutions i LEFT JOIN countries c ON c.id=i.country_id LEFT JOIN world_administrative_areas a ON a.id=i.administrative_area_id ORDER BY i.updated_at DESC");
-  return result.rows.map(row=>({...row,country_name:row.visibility==="discovery_locked"?"Territoire secret":row.country_name,area_name:row.visibility==="discovery_locked"?"Lieu non communiqué":row.area_name}));
+  const result=await pool.query(
+    "SELECT i.*,c.display_name AS country_name,a.display_name AS area_name FROM world_institutions i " +
+    "LEFT JOIN countries c ON c.id=i.country_id LEFT JOIN world_administrative_areas a ON a.id=i.administrative_area_id " +
+    "WHERE ($1::boolean OR (i.visibility='public' AND c.continent_key IS DISTINCT FROM 'umbrelune')) ORDER BY i.updated_at DESC",
+    [includeSecret]
+  );
+  return result.rows.map(row=>({...row,country_name:!includeSecret&&row.visibility==="discovery_locked"?"Territoire secret":row.country_name,area_name:!includeSecret&&row.visibility==="discovery_locked"?"Lieu non communiqué":row.area_name}));
 }
 async function saveInstitution(id:string|null,body:Record<string,unknown>,actor:string,req:IncomingMessage):Promise<Record<string,unknown>>{
   if(!(await tableExists("world_institutions")))throw new Error("Appliquez la migration 0036 pour activer le registre institutionnel.");
@@ -642,8 +665,8 @@ const server = createServer(async (req,res)=>{
     if (method === "GET" && url.pathname === "/api/players") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{players:await getPlayers()}); return; }
     if (method === "GET" && url.pathname === "/api/schema") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{columns:await getSchema()}); return; }
     if (method === "GET" && url.pathname === "/api/diagnostics") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getDiagnostics()); return; }
-    if (method === "GET" && url.pathname === "/api/laws") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{laws:await getLaws()}); return; }
-    if (method === "GET" && url.pathname === "/api/laws/meta") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getLawMeta()); return; }
+    if (method === "GET" && url.pathname === "/api/laws") { requireSession(req,res); if(res.headersSent)return; const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,{laws:await getLaws(viewer.role==="owner")}); return; }
+    if (method === "GET" && url.pathname === "/api/laws/meta") { requireSession(req,res); if(res.headersSent)return; const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
     if (method === "POST" && url.pathname === "/api/laws") {
       const actor=requireMutation(req,res); if(!actor)return;
       const result=await createLaw(await readJson(req),actor.username,req); sendJson(res,201,{law:result}); return;
@@ -692,10 +715,10 @@ const server = createServer(async (req,res)=>{
       const user=await updateAdminUser(adminMatch[1],await readJson(req),actor.username,req); sendJson(res,200,{user}); return;
     }
 
-    if(method==="GET"&&url.pathname==="/api/countries"){requireSession(req,res);if(res.headersSent)return;sendJson(res,200,{countries:await getCountries()});return;}
+    if(method==="GET"&&url.pathname==="/api/countries"){requireSession(req,res);if(res.headersSent)return;const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{countries:await getCountries(viewer.role==="owner")});return;}
     const countryMatch=url.pathname.match(/^\/api\/countries\/([0-9a-f-]+)$/i);
     if(countryMatch&&method==="PATCH"){const actor=requireMutation(req,res);if(!actor)return;const country=await updateCountry(countryMatch[1],await readJson(req),actor,req);sendJson(res,200,{country});return;}
-    if(method==="GET"&&url.pathname==="/api/institutions"){requireSession(req,res);if(res.headersSent)return;sendJson(res,200,{institutions:await getInstitutions()});return;}
+    if(method==="GET"&&url.pathname==="/api/institutions"){requireSession(req,res);if(res.headersSent)return;const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{institutions:await getInstitutions(viewer.role==="owner")});return;}
     if(method==="POST"&&url.pathname==="/api/institutions"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(null,await readJson(req),actor.username,req);sendJson(res,201,{institution});return;}
     const institutionMatch=url.pathname.match(/^\/api\/institutions\/([0-9a-f-]+)$/i);
     if(institutionMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(institutionMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{institution});return;}
