@@ -276,12 +276,22 @@ async function upsertSetting(body: Record<string, unknown>, actor: string, req: 
   if (!persistentAdminStore) throw new Error("Appliquez la migration 0036 pour activer les paramètres persistants.");
   const setting = validateSetting(body);
   const before = await pool.query("SELECT * FROM admin_settings WHERE namespace=$1 AND setting_key=$2", [setting.namespace, setting.key]);
-  if(before.rowCount && (body.expectedRevision===undefined || before.rows[0].revision!==Number(body.expectedRevision)))throw new Error("Ce paramètre a changé : rechargez-le avant de le modifier.");
-  const result = await pool.query(
-    "INSERT INTO admin_settings(namespace,setting_key,value,description,updated_by) VALUES($1,$2,$3::jsonb,$4,$5) ON CONFLICT(namespace,setting_key) DO UPDATE SET value=EXCLUDED.value,description=EXCLUDED.description,revision=admin_settings.revision+1,updated_by=EXCLUDED.updated_by,updated_at=NOW() RETURNING namespace,setting_key,value,description,revision,updated_by,updated_at",
-    [setting.namespace, setting.key, JSON.stringify(setting.value), setting.description, actor]
-  );
-  await audit(actor, before.rowCount ? "update" : "create", "setting", setting.namespace + "." + setting.key, before.rows[0] ?? null, result.rows[0], req);
+  let result;
+  if(before.rowCount){
+    const expected=Number(body.expectedRevision);
+    if(body.expectedRevision===undefined||before.rows[0].revision!==expected)throw new Error("Ce paramètre a changé : rechargez-le avant de le modifier.");
+    result=await pool.query(
+      "UPDATE admin_settings SET value=$3::jsonb,description=$4,revision=revision+1,updated_by=$5,updated_at=NOW() WHERE namespace=$1 AND setting_key=$2 AND revision=$6 RETURNING namespace,setting_key,value,description,revision,updated_by,updated_at",
+      [setting.namespace,setting.key,JSON.stringify(setting.value),setting.description,actor,expected]
+    );
+  }else{
+    result=await pool.query(
+      "INSERT INTO admin_settings(namespace,setting_key,value,description,updated_by) VALUES($1,$2,$3::jsonb,$4,$5) ON CONFLICT(namespace,setting_key) DO NOTHING RETURNING namespace,setting_key,value,description,revision,updated_by,updated_at",
+      [setting.namespace,setting.key,JSON.stringify(setting.value),setting.description,actor]
+    );
+  }
+  if(!result.rowCount)throw new Error("Ce paramètre a été modifié par un autre administrateur. Rechargez la liste.");
+  await audit(actor,before.rowCount?"update":"create","setting",setting.namespace+"."+setting.key,before.rows[0]??null,result.rows[0],req);
   return result.rows[0];
 }
 function validateLaw(body: Record<string, unknown>): Record<string, unknown> {
@@ -549,11 +559,13 @@ async function rollbackAuditEntry(id:string,actor:string,req:IncomingMessage):Pr
 }
 
 
-async function deleteSetting(namespace:string,key:string,actor:string,req:IncomingMessage):Promise<void>{
+async function deleteSetting(namespace:string,key:string,expectedRevision:number,actor:string,req:IncomingMessage):Promise<void>{
   if(!persistentAdminStore)throw new Error("Appliquez la migration 0036 pour activer les paramètres persistants.");
   const before=await pool.query("SELECT * FROM admin_settings WHERE namespace=$1 AND setting_key=$2",[namespace,key]);
   if(!before.rowCount)throw new Error("Paramètre introuvable.");
-  await pool.query("DELETE FROM admin_settings WHERE namespace=$1 AND setting_key=$2",[namespace,key]);
+  if(before.rows[0].revision!==expectedRevision)throw new Error("Ce paramètre a changé : rechargez-le avant de le supprimer.");
+  const removed=await pool.query("DELETE FROM admin_settings WHERE namespace=$1 AND setting_key=$2 AND revision=$3",[namespace,key,expectedRevision]);
+  if(!removed.rowCount)throw new Error("Ce paramètre a changé : rechargez-le avant de le supprimer.");
   await audit(actor,"delete","setting",namespace+"."+key,before.rows[0],null,req);
 }
 async function exportAdminConfiguration():Promise<Record<string,unknown>>{
@@ -657,7 +669,7 @@ const server = createServer(async (req,res)=>{
 
 
     const settingDeleteMatch=url.pathname.match(/^\/api\/settings\/([a-z][a-z0-9_-]{1,39})\/([a-z][a-z0-9_.-]{1,79})$/);
-    if(settingDeleteMatch&&method==="DELETE"){const actor=requireMutation(req,res);if(!actor)return;await deleteSetting(settingDeleteMatch[1],settingDeleteMatch[2],actor.username,req);sendJson(res,200,{deleted:true});return;}
+    if(settingDeleteMatch&&method==="DELETE"){const actor=requireMutation(req,res);if(!actor)return;const body=await readJson(req);await deleteSetting(settingDeleteMatch[1],settingDeleteMatch[2],Number(body.expectedRevision),actor.username,req);sendJson(res,200,{deleted:true});return;}
     if(method==="GET"&&url.pathname==="/api/export/configuration"){requireOwner(req,res);if(res.headersSent)return;res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Disposition":"attachment; filename=etheria-admin-configuration.json","Cache-Control":"no-store"});res.end(JSON.stringify(await exportAdminConfiguration(),null,2));return;}
 
     if (method === "GET" && url.pathname === "/api/audit") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{entries:await getAudit()}); return; }
