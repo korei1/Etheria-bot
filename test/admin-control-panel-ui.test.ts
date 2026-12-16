@@ -21,3 +21,9 @@ test("les espaces privés de gestion sont présents", () => {
     assert.match(html, new RegExp("id=[\\"']" + id + "[\\"']"));
   }
 });
+
+test("les identifiants HTML sont uniques", () => {
+  const ids = [...html.matchAll(/\\bid=["']([^"']+)["']/g)].map(match => match[1]);
+  const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
+  assert.deepEqual([...new Set(duplicates)], []);
+});
