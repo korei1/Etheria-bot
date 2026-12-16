@@ -281,6 +281,7 @@ async function updateWorldClock(body: Record<string, unknown>, actor: string, re
   const speed = Number(body.speed);
   const expectedRevision = Number(body.expectedRevision);
   if (!Number.isFinite(speed) || speed < 0 || speed > 999999.999999) throw new Error("La vitesse doit être comprise entre 0 et 999999,999999 minute Etheria par minute réelle.");
+  if (!body.isPaused && speed === 0) throw new Error("Une horloge en fonctionnement doit avoir une vitesse strictement positive.");
   if (!Number.isInteger(expectedRevision) || expectedRevision < 1) throw new Error("Révision de l'horloge invalide.");
   const before = await pool.query("SELECT * FROM world_clock WHERE singleton=TRUE");
   if (!before.rowCount) throw new Error("L'horloge mondiale n'est pas initialisée.");
