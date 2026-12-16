@@ -18,10 +18,10 @@ test("les tables d'administration activent RLS", () => {
 
 test("la migration est transactionnelle et ne contient aucune suppression destructive", () => {
   assert.match(migration, /^BEGIN;/);
-  assert.match(migration, /COMMIT;\\s*$/);
-  assert.doesNotMatch(migration, /\\bDROP\\s+TABLE\\b/i);
-  assert.doesNotMatch(migration, /\\bTRUNCATE\\b/i);
-  assert.doesNotMatch(migration, /\\bDELETE\\s+FROM\\b/i);
+  assert.match(migration, /COMMIT;\s*$/);
+  assert.doesNotMatch(migration, /\bDROP\s+TABLE\b/i);
+  assert.doesNotMatch(migration, /\bTRUNCATE\b/i);
+  assert.doesNotMatch(migration, /\bDELETE\s+FROM\b/i);
 });
 
 test("les lois distinguent les portées et leurs rattachements territoriaux", () => {
