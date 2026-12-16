@@ -228,7 +228,7 @@ async function getDiagnostics(): Promise<Record<string, unknown>> {
 async function getLaws(): Promise<Array<Record<string, unknown>>> {
   if (!(await tableExists("world_laws"))) return [];
   const result = await pool.query(
-    "SELECT l.id,l.law_key,l.title,l.scope,l.status,l.summary,l.content,l.sanctions,l.effective_at,l.revision,l.created_at,l.updated_at,c.display_name AS country_name,a.display_name AS area_name FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id ORDER BY l.updated_at DESC"
+    "SELECT l.id,l.law_key,l.title,l.scope,l.status,l.summary,l.content,l.sanctions,l.effective_at,l.revision,l.country_id,l.administrative_area_id,l.created_at,l.updated_at,c.display_name AS country_name,a.display_name AS area_name FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id ORDER BY l.updated_at DESC"
   );
   return result.rows;
 }
@@ -374,6 +374,83 @@ async function authenticate(username: string, password: string): Promise<{userna
   const user = BOOTSTRAP_USERS.find(candidate=>candidate.username===username);
   return user && verifyPassword(password,user.passwordHash) ? {username:user.username,role:user.role} : null;
 }
+
+async function getCountries(): Promise<Array<Record<string,unknown>>> {
+  if (!(await tableExists("countries"))) return [];
+  const result=await pool.query("SELECT id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available FROM countries ORDER BY continent_name,display_name NULLS LAST,slug");
+  return result.rows.map(row=>({...row,display_name:row.is_secret?"Pays secret":row.display_name,capital_name:row.is_secret?"Non communiqué":row.capital_name}));
+}
+async function updateCountry(id:string,body:Record<string,unknown>,actor:Session,req:IncomingMessage):Promise<Record<string,unknown>> {
+  const before=await pool.query("SELECT * FROM countries WHERE id=$1",[id]);
+  if(!before.rowCount)throw new Error("Pays introuvable.");
+  const current=before.rows[0];
+  if(current.is_secret && actor.role!=="owner")throw new Error("Seul le propriétaire peut modifier un pays secret.");
+  const displayName=body.displayName===undefined?current.display_name:String(body.displayName).trim();
+  const capitalName=body.capitalName===undefined?current.capital_name:String(body.capitalName).trim();
+  const origin=body.isOriginAvailable===undefined?current.is_origin_available:body.isOriginAvailable;
+  if(typeof origin!=="boolean")throw new Error("Disponibilité d'origine invalide.");
+  if(!current.is_secret && (!displayName || displayName.length>100 || !capitalName || capitalName.length>100))throw new Error("Le nom et la capitale doivent contenir de 1 à 100 caractères.");
+  if(current.is_secret && (displayName!==current.display_name || capitalName!==current.capital_name) && actor.role!=="owner")throw new Error("Modification interdite.");
+  const result=await pool.query("UPDATE countries SET display_name=$2,capital_name=$3,is_origin_available=$4 WHERE id=$1 RETURNING id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available",[id,displayName,capitalName,origin]);
+  const after=result.rows[0];
+  await audit(actor.username,"update","country",id,current,after,req);
+  return {...after,display_name:after.is_secret?"Pays secret":after.display_name,capital_name:after.is_secret?"Non communiqué":after.capital_name};
+}
+function validateInstitution(body:Record<string,unknown>):Record<string,unknown>{
+  const key=typeof body.institutionKey==="string"?body.institutionKey.trim().toLowerCase():"";
+  const name=typeof body.displayName==="string"?body.displayName.trim():"";
+  const type=body.institutionType,jurisdiction=body.jurisdiction;
+  const countryId=typeof body.countryId==="string"&&body.countryId?body.countryId:null;
+  const areaId=typeof body.areaId==="string"&&body.areaId?body.areaId:null;
+  const visibility=body.visibility??"public",status=body.status??"draft";
+  if(!/^[a-z][a-z0-9_-]{1,79}$/.test(key))throw new Error("Identifiant d'institution invalide.");
+  if(name.length<2||name.length>160)throw new Error("Le nom doit contenir de 2 à 160 caractères.");
+  if(!["government","local_administration","court","mediation","guard","border_authority","rescue","maritime_authority","scientific","guild","council","other"].includes(String(type)))throw new Error("Type d'institution invalide.");
+  if(!["international","national","local"].includes(String(jurisdiction)))throw new Error("Compétence institutionnelle invalide.");
+  if(jurisdiction==="international"&&(countryId||areaId))throw new Error("Une institution internationale ne dépend pas d'un pays ou territoire.");
+  if(jurisdiction==="national"&&(!countryId||areaId))throw new Error("Une institution nationale doit être rattachée à un pays.");
+  if(jurisdiction==="local"&&(!countryId||!areaId))throw new Error("Une institution locale doit être rattachée à un territoire.");
+  if(!["public","discovery_locked"].includes(String(visibility))||!["draft","approved","retired"].includes(String(status)))throw new Error("Visibilité ou statut invalide.");
+  return {key,name,type,jurisdiction,countryId,areaId,visibility,status,authorityScope:typeof body.authorityScope==="string"?body.authorityScope.slice(0,2000):"",description:typeof body.description==="string"?body.description.slice(0,8000):""};
+}
+async function getInstitutions():Promise<Array<Record<string,unknown>>>{
+  if(!(await tableExists("world_institutions")))return[];
+  const result=await pool.query("SELECT i.*,c.display_name AS country_name,a.display_name AS area_name FROM world_institutions i LEFT JOIN countries c ON c.id=i.country_id LEFT JOIN world_administrative_areas a ON a.id=i.administrative_area_id ORDER BY i.updated_at DESC");
+  return result.rows.map(row=>({...row,country_name:row.visibility==="discovery_locked"?"Territoire secret":row.country_name,area_name:row.visibility==="discovery_locked"?"Lieu non communiqué":row.area_name}));
+}
+async function saveInstitution(id:string|null,body:Record<string,unknown>,actor:string,req:IncomingMessage):Promise<Record<string,unknown>>{
+  if(!(await tableExists("world_institutions")))throw new Error("Appliquez la migration 0036 pour activer le registre institutionnel.");
+  const v=validateInstitution(body);
+  if(id){
+    const before=await pool.query("SELECT * FROM world_institutions WHERE id=$1",[id]);if(!before.rowCount)throw new Error("Institution introuvable.");
+    const result=await pool.query("UPDATE world_institutions SET institution_key=$2,display_name=$3,institution_type=$4,jurisdiction=$5,country_id=$6,administrative_area_id=$7,visibility=$8,editorial_status=$9,authority_scope=$10,description=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 RETURNING *",[id,v.key,v.name,v.type,v.jurisdiction,v.countryId,v.areaId,v.visibility,v.status,v.authorityScope,v.description,actor]);
+    await audit(actor,"update","institution",id,before.rows[0],result.rows[0],req);return result.rows[0];
+  }
+  const result=await pool.query("INSERT INTO world_institutions(institution_key,display_name,institution_type,jurisdiction,country_id,administrative_area_id,visibility,editorial_status,authority_scope,description,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *",[v.key,v.name,v.type,v.jurisdiction,v.countryId,v.areaId,v.visibility,v.status,v.authorityScope,v.description,actor]);
+  await audit(actor,"create","institution",String(result.rows[0].id),null,result.rows[0],req);return result.rows[0];
+}
+async function getCompanionSpecies():Promise<Array<Record<string,unknown>>>{
+  if(!(await tableExists("companion_species_catalog")))return[];
+  const result=await pool.query("SELECT s.species_key,s.display_name,s.region_key,r.display_name AS region_name,s.element,s.editorial_status,s.availability_status,s.revision,s.updated_at,(SELECT COUNT(*)::int FROM companion_species_forms f WHERE f.species_key=s.species_key) AS forms_count FROM companion_species_catalog s JOIN companion_regions r ON r.region_key=s.region_key ORDER BY r.display_name,s.display_name");
+  return result.rows;
+}
+async function saveCompanionSpecies(key:string,body:Record<string,unknown>,actor:string,req:IncomingMessage):Promise<Record<string,unknown>>{
+  if(!(await tableExists("companion_species_catalog")))throw new Error("Appliquez la migration 0023 pour activer le catalogue des espèces.");
+  const name=typeof body.displayName==="string"?body.displayName.trim():"";
+  const region=typeof body.regionKey==="string"?body.regionKey:"";
+  const element=body.element,status=body.editorialStatus,availability=body.availabilityStatus;
+  if(name.length<2||name.length>100)throw new Error("Nom d'espèce invalide.");
+  if(!["eau","feu","electrique","terre","air","magie","psy","ombre"].includes(String(element)))throw new Error("Élément invalide.");
+  if(!["draft","approved"].includes(String(status)))throw new Error("Statut éditorial invalide.");
+  if(!["unavailable","discoverable","available","retired"].includes(String(availability)))throw new Error("Disponibilité invalide.");
+  if(status==="draft"&&availability!=="unavailable")throw new Error("Une espèce en brouillon doit rester indisponible.");
+  const before=await pool.query("SELECT * FROM companion_species_catalog WHERE species_key=$1",[key]);if(!before.rowCount)throw new Error("Espèce introuvable.");
+  const result=await pool.query("UPDATE companion_species_catalog SET display_name=$2,region_key=$3,element=$4,editorial_status=$5,availability_status=$6,revision=revision+1,updated_at=NOW() WHERE species_key=$1 RETURNING *",[key,name,region,element,status,availability]);
+  const action=before.rows[0].availability_status!==availability?"species_availability_changed":"species_updated";
+  await pool.query("INSERT INTO companion_species_admin_events(action,entity_type,entity_key,revision,before_state,after_state) VALUES($1,'species',$2,$3,$4::jsonb,$5::jsonb)",[action,key,result.rows[0].revision,JSON.stringify(before.rows[0]),JSON.stringify(result.rows[0])]);
+  await audit(actor,"update","companion_species",key,before.rows[0],result.rows[0],req);return result.rows[0];
+}
+
 async function serveStatic(pathname: string, res: ServerResponse): Promise<void> {
   const files: Record<string, { file: string; type: string }> = {
     "/": { file: "index.html", type: "text/html; charset=utf-8" },
@@ -470,6 +547,18 @@ const server = createServer(async (req,res)=>{
       if(actor.role!=="owner"){sendJson(res,403,{error:"Accès propriétaire requis."});return;}
       const user=await updateAdminUser(adminMatch[1],await readJson(req),actor.username,req); sendJson(res,200,{user}); return;
     }
+
+    if(method==="GET"&&url.pathname==="/api/countries"){requireSession(req,res);if(res.headersSent)return;sendJson(res,200,{countries:await getCountries()});return;}
+    const countryMatch=url.pathname.match(/^\/api\/countries\/([0-9a-f-]+)$/i);
+    if(countryMatch&&method==="PATCH"){const actor=requireMutation(req,res);if(!actor)return;const country=await updateCountry(countryMatch[1],await readJson(req),actor,req);sendJson(res,200,{country});return;}
+    if(method==="GET"&&url.pathname==="/api/institutions"){requireSession(req,res);if(res.headersSent)return;sendJson(res,200,{institutions:await getInstitutions()});return;}
+    if(method==="POST"&&url.pathname==="/api/institutions"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(null,await readJson(req),actor.username,req);sendJson(res,201,{institution});return;}
+    const institutionMatch=url.pathname.match(/^\/api\/institutions\/([0-9a-f-]+)$/i);
+    if(institutionMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(institutionMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{institution});return;}
+    if(method==="GET"&&url.pathname==="/api/companions/catalog"){requireSession(req,res);if(res.headersSent)return;sendJson(res,200,{species:await getCompanionSpecies(),available:await tableExists("companion_species_catalog")});return;}
+    const speciesMatch=url.pathname.match(/^\/api\/companions\/catalog\/([a-z0-9_]+)$/i);
+    if(speciesMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const species=await saveCompanionSpecies(speciesMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{species});return;}
+
     sendJson(res,404,{error:"Route inconnue."});
   } catch(error) { handleError(error,res); }
 });
