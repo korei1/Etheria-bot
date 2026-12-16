@@ -661,8 +661,9 @@ async function rollbackAuditEntry(id:string,actor:string,req:IncomingMessage):Pr
     const result=await pool.query("UPDATE world_clock SET world_minute=world_minute+CASE WHEN is_paused THEN 0 ELSE FLOOR(EXTRACT(EPOCH FROM (NOW()-anchored_at))/60*world_minutes_per_real_minute)::bigint END,anchored_at=NOW(),world_minutes_per_real_minute=$1,is_paused=$2,revision=revision+1,updated_at=NOW() WHERE singleton=TRUE RETURNING *",[Number(before.world_minutes_per_real_minute),Boolean(before.is_paused)]);restored=result.rows[0];
   }else if(log.resource_type==="companion_species"){
     const key=String(log.resource_id);const now=await pool.query("SELECT * FROM companion_species_catalog WHERE species_key=$1",[key]);if(!now.rowCount)throw new Error("L'espèce est introuvable.");current=now.rows[0];
-    const result=await pool.query("UPDATE companion_species_catalog SET display_name=$2,region_key=$3,element=$4,editorial_status=$5,availability_status=$6,revision=revision+1,updated_at=NOW() WHERE species_key=$1 RETURNING *",[key,before.display_name,before.region_key,before.element,before.editorial_status,before.availability_status]);restored=result.rows[0];
-    await pool.query("INSERT INTO companion_species_admin_events(action,entity_type,entity_key,revision,before_state,after_state) VALUES('species_updated','species',$1,$2,$3::jsonb,$4::jsonb)",[key,restored.revision,JSON.stringify(current),JSON.stringify(restored)]);
+    const result=await pool.query("UPDATE companion_species_catalog SET display_name=$2,region_key=$3,element=$4,editorial_status=$5,availability_status=$6,revision=revision+1,updated_at=NOW() WHERE species_key=$1 RETURNING *",[key,before.display_name,before.region_key,before.element,before.editorial_status,before.availability_status]);
+    const restoredSpecies=result.rows[0] as Record<string,unknown>;restored=restoredSpecies;
+    await pool.query("INSERT INTO companion_species_admin_events(action,entity_type,entity_key,revision,before_state,after_state) VALUES('species_updated','species',$1,$2,$3::jsonb,$4::jsonb)",[key,restoredSpecies.revision,JSON.stringify(current),JSON.stringify(restoredSpecies)]);
   }else throw new Error("La restauration de cette catégorie n'est pas prise en charge.");
   await audit(actor,"rollback",String(log.resource_type),String(log.resource_id),current,restored,req);
 }
