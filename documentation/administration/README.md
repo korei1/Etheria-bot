@@ -1,23 +1,61 @@
-# Panneau d'administration Etheria
+# Panneau d'administration privé Etheria
 
 ## Objectif
-Application web indépendante de Discord, connectée à PostgreSQL par un serveur privé. Le navigateur ne reçoit jamais d'accès direct à la base.
 
-## Première version
+Application web privée, indépendante de Discord, destinée au propriétaire du projet et aux développeurs autorisés. Elle utilise le backend central et la même base PostgreSQL que le bot. Le navigateur n'accède jamais directement à PostgreSQL.
+
+## Fonctions implémentées
+
+### Accès et sécurité
 - Authentification privée, sans inscription publique.
-- Rôles owner et developer vérifiés côté serveur.
-- Espace propriétaire distinct.
-- Sessions opaques en mémoire, cookies HttpOnly, SameSite Strict et Secure en production.
-- Limitation des tentatives de connexion, contrôle d'origine et en-têtes de sécurité.
-- Vue générale : disponibilité du serveur, connexion PostgreSQL, latence et volumes des tables connues.
-- Consultation des 50 comptes joueurs les plus récents.
-- Inspection en lecture seule du schéma PostgreSQL public.
-- Aucun mot de passe ou secret renvoyé au navigateur.
-- Aucune modification de données, migration automatique ou commande SQL libre.
+- Rôles owner et developer, vérifiés côté serveur.
+- Espace propriétaire réservé : gestion des comptes, réinitialisation des mots de passe, export de configuration et restauration d'états antérieurs.
+- Mots de passe hachés avec scrypt et sel aléatoire.
+- Sessions HttpOnly, SameSite Strict, cookie signé, jeton CSRF, limitation des tentatives de connexion et en-têtes de sécurité.
+- Les secrets et mots de passe ne sont jamais renvoyés au navigateur ni enregistrés dans Git.
 
-Les pages Monde & règles et Configuration sont des emplacements préparés. Les formulaires seront ajoutés lorsque les services métier et paramètres persistants correspondants seront définis. Aucun contrôle factice n'est présenté comme fonctionnel.
+### Supervision et statistiques
+- État du serveur et de PostgreSQL, latence, volumes de tables.
+- Comptes, personnages actifs/décédés, compagnons et transactions.
+- Activité quotidienne sur 14 jours : créations de comptes, personnages et transactions.
+- Consultation des joueurs et inspection du schéma.
+- Diagnostics de présence des tables, RLS et état de préparation des sauvegardes.
 
-## Démarrage
+### Administration du monde
+- Création, modification, publication et archivage de lois internationales, nationales et locales.
+- Gestion du registre des institutions et de leurs compétences.
+- Modification des noms/capitales des pays publics et disponibilité comme pays d'origine. Les pays secrets restent masqués ; leur modification est réservée au propriétaire.
+- Journal des modifications avec état avant/après et restauration propriétaire pour les catégories prises en charge.
+
+### Compagnons
+- Création et modification des fiches d'espèces, régions, éléments, statut éditorial et disponibilité.
+- Les transitions de disponibilité respectent les règles du dépôt : approbation préalable et transitions autorisées.
+- Contrôle de révision pour éviter d'écraser une modification concurrente.
+- Les modifications du catalogue n'altèrent pas les compagnons déjà possédés.
+
+### Paramètres du jeu
+- Paramètres JSON versionnés par espace et clé, par exemple economie, calendrier, progression ou compagnons.
+- Modification, suppression, historique et restauration.
+- Le lecteur commun src/core/game-settings.ts permet aux services métier de consommer ces valeurs avec une valeur de secours.
+- Les paramètres ne changent le gameplay que lorsque le service métier correspondant les lit effectivement. Les valeurs sont persistées avant leur raccordement à un module.
+
+## Rôles
+
+| Action | Propriétaire | Développeur |
+| --- | --- | --- |
+| Tableau de bord, statistiques, diagnostics | Oui | Oui |
+| Consulter les joueurs et le schéma | Oui | Oui |
+| Modifier lois, institutions et paramètres | Oui | Oui |
+| Modifier les espèces du bestiaire | Oui | Oui |
+| Modifier les pays publics | Oui | Oui |
+| Modifier les pays secrets | Oui | Non |
+| Créer/désactiver des comptes administrateurs | Oui | Non |
+| Modifier les rôles et réinitialiser les mots de passe | Oui | Non |
+| Exporter la configuration | Oui | Non |
+| Restaurer les changements audités | Oui | Non |
+
+## Démarrage local
+
 Depuis la racine du dépôt :
 
 ~~~bash
@@ -27,14 +65,25 @@ npm run admin
 
 Le serveur écoute sur le port 3001 par défaut. Définir ADMIN_PORT si nécessaire.
 
-## Variables secrètes requises
-- DATABASE_URL : URL PostgreSQL serveur, SSL en production.
-- ADMIN_SESSION_SECRET : chaîne aléatoire d'au moins 32 caractères.
-- ADMIN_USERS_JSON : tableau JSON de comptes privés.
-- ADMIN_PORT : facultatif, port HTTP.
-- ADMIN_HOST : facultatif, 0.0.0.0 par défaut.
+Compilation et lancement :
 
-Exemple de structure (valeurs fictives, ne jamais committer de vrais identifiants) :
+~~~bash
+npm run build
+npm run start:admin
+~~~
+
+Le répertoire de travail doit être la racine du dépôt pour servir admin/public.
+
+## Variables secrètes requises
+
+- DATABASE_URL : URL PostgreSQL serveur, SSL requis en production.
+- ADMIN_SESSION_SECRET : secret aléatoire d'au moins 32 caractères.
+- ADMIN_USERS_JSON : comptes bootstrap privés.
+- ADMIN_PORT : facultatif, 3001 par défaut.
+- ADMIN_HOST : facultatif, 0.0.0.0 par défaut.
+- NODE_ENV=production en production pour activer le cookie Secure et HSTS.
+
+Exemple de structure uniquement, avec valeurs fictives :
 
 ~~~json
 [
@@ -43,20 +92,60 @@ Exemple de structure (valeurs fictives, ne jamais committer de vrais identifiant
 ]
 ~~~
 
-Chaque mot de passe doit comporter au moins 14 caractères. Le serveur dérive un hash scrypt avec un sel aléatoire au démarrage. Les mots de passe restent uniquement dans le gestionnaire de secrets de l'hébergeur et en mémoire lors du chargement. Utiliser un mot de passe différent par compte.
+Chaque mot de passe doit comporter au moins 14 caractères. Générer ADMIN_SESSION_SECRET avec un générateur cryptographiquement sûr, par exemple :
 
-Générer ADMIN_SESSION_SECRET avec un générateur cryptographiquement sûr, par exemple openssl rand -base64 48.
+~~~bash
+openssl rand -base64 48
+~~~
+
+Après application de la migration 0036, les comptes bootstrap sont ajoutés dans admin_users s'ils n'existent pas. Les mots de passe des comptes déjà créés ne sont pas écrasés au redémarrage : utiliser la fonction de réinitialisation dans le panneau.
+
+## Migrations et état de Supabase
+
+**Ne pas appliquer directement la migration 0036 à la base distante actuelle.**
+
+L'audit du 15 novembre 2026 a constaté que le schéma distant ne contient que les six tables du socle 0001, que le registre distant des migrations est vide et que les migrations 0002 à 0035 ne sont pas présentes. Le dépôt ne possède pas encore d'exécuteur de migrations fiable.
+
+La migration 0036_admin_control_plane.sql dépend notamment des tables countries, world_administrative_areas et des structures de géographie créées par les migrations précédentes. Elle doit être appliquée après reprise contrôlée et validation de 0001 à 0035.
+
+Procédure obligatoire :
+1. Vérifier une sauvegarde Supabase restaurable.
+2. Enregistrer correctement le socle 0001 existant comme baseline sans rejouer son SQL.
+3. Tester 0002 à 0035 dans une base isolée et corriger les écarts.
+4. Appliquer les migrations approuvées dans l'ordre.
+5. Appliquer 0036_admin_control_plane.sql.
+6. Vérifier la connexion, les rôles, RLS, les formulaires et les journaux avant toute ouverture.
+
+Aucune migration n'est lancée automatiquement par le panneau ou au démarrage du bot.
+
+## Export et sauvegardes
+
+L'export depuis le panneau contient les paramètres, les lois, les institutions, les pays, le catalogue d'espèces, les comptes administrateurs sans secrets et un extrait du journal d'audit. **Ce n'est pas une sauvegarde complète de PostgreSQL.**
+
+La sauvegarde complète et la restauration doivent rester gérées par Supabase ou par une procédure pg_dump/restauration testée. Le panneau affiche volontairement l'état de sauvegarde comme non vérifié tant qu'une intégration de sauvegarde restaurable n'est pas configurée.
 
 ## Déploiement
-Déployer le serveur d'administration comme un processus web séparé du bot. Ne pas exposer directement PostgreSQL. Utiliser HTTPS en production : le cookie devient Secure.
 
-Les secrets de l'interface doivent être accessibles uniquement aux responsables de déploiement autorisés. Les développeurs ne doivent pas recevoir le compte propriétaire. Le rôle owner est vérifié sur chaque route privée côté serveur.
+Déployer le panneau comme un service Node séparé du bot Discord, sur un hébergement HTTPS. Ne pas exposer PostgreSQL directement et ne pas réutiliser les identifiants de connexion d'un joueur.
 
-## Limites et prochaines étapes
-1. Ajouter un journal d'audit persistant avant d'activer les modifications.
-2. Relier lois, pays, institutions, événements et paramètres de simulation à des services métier versionnés.
-3. Ajouter prévisualisation, validation, historique et retour arrière pour chaque modification.
-4. Ajouter sauvegarde/restauration après validation de la procédure de migrations.
-5. Connecter les statistiques détaillées lorsque les tables et règles de calcul seront stabilisées.
+Le projet Vercel actuellement lié au dépôt cible apps/world-client. Il ne constitue pas le déploiement du serveur d'administration. Un service Node séparé doit être configuré pour le panneau.
 
-Ne pas appliquer de migration automatiquement au démarrage. La base Supabase possède des écarts documentés avec les migrations du dépôt.
+## Limites fonctionnelles à garder visibles
+
+- Les lois et institutions sont enregistrées dans PostgreSQL et exposées par les repositories src/modules/governance/governance-repository.ts. Les modules Discord doivent appeler ces repositories pour afficher et appliquer les règles. La publication dans le panneau ne crée pas, à elle seule, une nouvelle commande ou un mécanisme de sanction.
+- Les paramètres génériques sont accessibles via getGameSetting. Chaque module doit les lire avant qu'ils aient un effet sur la simulation.
+- Les sanctions sont des données éditoriales. Leur application doit être réalisée par le futur service de justice, avec ses contrôles et voies de recours.
+- Les simulations complexes du monde ne sont pas encore exécutées par ce panneau. Les diagnostics actuels sont en lecture seule.
+- Les restaurations sont disponibles pour les modifications auditées prises en charge ; les créations ne sont pas supprimées automatiquement par un bouton de retour arrière.
+
+## Vérifications
+
+Les tests admin-control-plane-migration.test.ts et admin-control-panel-ui.test.ts vérifient le contrat de migration, l'absence de suppressions destructives et le contrat DOM/script de l'interface.
+
+Exécuter :
+
+~~~bash
+npm run typecheck
+npm run build
+npm test
+~~~
