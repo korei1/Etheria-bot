@@ -548,6 +548,26 @@ async function rollbackAuditEntry(id:string,actor:string,req:IncomingMessage):Pr
   await audit(actor,"rollback",String(log.resource_type),String(log.resource_id),current,restored,req);
 }
 
+
+async function deleteSetting(namespace:string,key:string,actor:string,req:IncomingMessage):Promise<void>{
+  if(!persistentAdminStore)throw new Error("Appliquez la migration 0036 pour activer les paramètres persistants.");
+  const before=await pool.query("SELECT * FROM admin_settings WHERE namespace=$1 AND setting_key=$2",[namespace,key]);
+  if(!before.rowCount)throw new Error("Paramètre introuvable.");
+  await pool.query("DELETE FROM admin_settings WHERE namespace=$1 AND setting_key=$2",[namespace,key]);
+  await audit(actor,"delete","setting",namespace+"."+key,before.rows[0],null,req);
+}
+async function exportAdminConfiguration():Promise<Record<string,unknown>>{
+  const result:Record<string,unknown>={exportedAt:new Date().toISOString(),formatVersion:1,warning:"Export de configuration et d'audit uniquement. Ceci n'est pas une sauvegarde complète de la base."};
+  if(await tableExists("countries"))result.countries=(await pool.query("SELECT slug,continent_name,display_name,capital_name,is_secret,is_origin_available FROM countries ORDER BY slug")).rows;
+  if(await tableExists("admin_settings"))result.settings=(await pool.query("SELECT namespace,setting_key,value,description,revision,updated_by,updated_at FROM admin_settings ORDER BY namespace,setting_key")).rows;
+  if(await tableExists("world_laws"))result.laws=(await pool.query("SELECT law_key,title,scope,country_id,administrative_area_id,status,summary,content,sanctions,effective_at,revision FROM world_laws ORDER BY law_key")).rows;
+  if(await tableExists("world_institutions"))result.institutions=(await pool.query("SELECT institution_key,display_name,institution_type,jurisdiction,country_id,administrative_area_id,authority_scope,description,visibility,editorial_status,revision FROM world_institutions ORDER BY institution_key")).rows;
+  if(await tableExists("companion_species_catalog"))result.companionSpecies=(await pool.query("SELECT species_key,display_name,region_key,element,editorial_status,availability_status,revision FROM companion_species_catalog ORDER BY species_key")).rows;
+  if(await tableExists("admin_audit_log"))result.audit=(await pool.query("SELECT id,actor_username,action,resource_type,resource_id,before_data,after_data,created_at FROM admin_audit_log ORDER BY created_at DESC LIMIT 1000")).rows;
+  if(await tableExists("admin_users"))result.adminUsers=(await pool.query("SELECT username,role,is_active,created_at,last_login_at FROM admin_users ORDER BY username")).rows;
+  return result;
+}
+
 async function serveStatic(pathname: string, res: ServerResponse): Promise<void> {
   const files: Record<string, { file: string; type: string }> = {
     "/": { file: "index.html", type: "text/html; charset=utf-8" },
@@ -634,6 +654,11 @@ const server = createServer(async (req,res)=>{
 
     const rollbackMatch=url.pathname.match(/^\/api\/audit\/([0-9]+)\/rollback$/);
     if(rollbackMatch&&method==="POST"){const actor=requireMutation(req,res);if(!actor)return;if(actor.role!=="owner"){sendJson(res,403,{error:"Accès propriétaire requis pour restaurer une modification."});return;}await rollbackAuditEntry(rollbackMatch[1],actor.username,req);sendJson(res,200,{restored:true});return;}
+
+
+    const settingDeleteMatch=url.pathname.match(/^\/api\/settings\/([a-z][a-z0-9_-]{1,39})\/([a-z][a-z0-9_.-]{1,79})$/);
+    if(settingDeleteMatch&&method==="DELETE"){const actor=requireMutation(req,res);if(!actor)return;await deleteSetting(settingDeleteMatch[1],settingDeleteMatch[2],actor.username,req);sendJson(res,200,{deleted:true});return;}
+    if(method==="GET"&&url.pathname==="/api/export/configuration"){requireOwner(req,res);if(res.headersSent)return;res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Disposition":"attachment; filename=etheria-admin-configuration.json","Cache-Control":"no-store"});res.end(JSON.stringify(await exportAdminConfiguration(),null,2));return;}
 
     if (method === "GET" && url.pathname === "/api/audit") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{entries:await getAudit()}); return; }
     if (method === "GET" && url.pathname === "/api/admin-users") {
