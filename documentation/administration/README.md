@@ -129,9 +129,16 @@ La sauvegarde complète et la restauration doivent rester gérées par Supabase 
 
 ## Déploiement
 
-Déployer le panneau comme un service Node séparé du bot Discord, sur un hébergement HTTPS. Ne pas exposer PostgreSQL directement et ne pas réutiliser les identifiants de connexion d'un joueur.
+Le panneau est déployé comme un projet Vercel Node séparé du bot Discord, connecté au dépôt GitHub `korei1/Etheria-bot` et à la branche `feat/admin-control-panel`.
 
-Le projet Vercel actuellement lié au dépôt cible apps/world-client. Il ne constitue pas le déploiement du serveur d'administration. Un service Node séparé doit être configuré pour le panneau.
+- Projet Vercel : `etheria-admin`.
+- Domaine : `https://etheria-admin-three.vercel.app`.
+- Racine : dépôt ; commande de build : `npm run build` ; commande d'installation : `npm install` (aucun `package-lock.json` n'est actuellement versionné).
+- Variables Vercel requises : `DATABASE_URL`, `ADMIN_SESSION_SECRET` et `ADMIN_USERS_JSON`, définies côté serveur pour Production et Preview.
+- `DATABASE_URL` doit être l'URL PostgreSQL du pooler Supabase, conservée uniquement dans les variables secrètes Vercel. Le navigateur ne reçoit jamais cette valeur.
+- L'accès au projet est protégé par l'authentification SSO de l'équipe Vercel, en plus de l'authentification propre au panneau.
+
+Ne pas exposer PostgreSQL directement et ne pas réutiliser les identifiants de connexion d'un joueur.
 
 ## Limites fonctionnelles à garder visibles
 
