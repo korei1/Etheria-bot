@@ -41,7 +41,7 @@ test("la migration SQL est syntaxiquement équilibrée et se termine au COMMIT",
   for (let i = 0; i < migration.length; i += 1) {
     const char = migration[i];
     const next = migration[i + 1];
-    if (state === "line") { if (char === "\\n") state = "normal"; continue; }
+    if (state === "line") { if (char === "\n") state = "normal"; continue; }
     if (state === "block") { if (char === "*" && next === "/") { state = "normal"; i += 1; } continue; }
     if (state === "single") { if (char === "'" && next === "'") { i += 1; continue; } if (char === "'") state = "normal"; continue; }
     if (state === "double") { if (char === '"' && next === '"') { i += 1; continue; } if (char === '"') state = "normal"; continue; }
@@ -57,8 +57,8 @@ test("la migration SQL est syntaxiquement équilibrée et se termine au COMMIT",
   assert.notEqual(state, "single");
   assert.notEqual(state, "double");
   assert.notEqual(state, "block");
-  assert.match(migration, /COMMIT;\\s*$/);
-  assert.doesNotMatch(migration, /\\),\\s*display_name/);
+  assert.match(migration, /COMMIT;\s*$/);
+  assert.doesNotMatch(migration, /\),\s*display_name/);
 });
 
 test("le journal d'audit est protégé contre la modification et la suppression", () => {
