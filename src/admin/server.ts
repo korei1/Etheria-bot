@@ -769,17 +769,30 @@ const server = createServer(async (req,res)=>{
     if (method === "GET" && url.pathname === "/api/laws/meta") { const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
     if (method === "POST" && url.pathname === "/api/laws") {
       const actor=requireMutation(req,res); if(!actor)return;
-      const result=await createLaw(await readJson(req),actor.username,req); sendJson(res,201,{law:result}); return;
+      const body=await readJson(req);
+      if(actor.role!=="owner"&&!(await isPublicLawScope(body.countryId,body.areaId))){sendJson(res,403,{error:"Accès propriétaire requis pour les lois d'un territoire secret."});return;}
+      const result=await createLaw(body,actor.username,req); sendJson(res,201,{law:result}); return;
     }
     const lawMatch=url.pathname.match(/^\/api\/laws\/([0-9a-f-]+)$/i);
     if (lawMatch && method === "PUT") {
       const actor=requireMutation(req,res); if(!actor)return;
-      const result=await updateLaw(lawMatch[1],await readJson(req),actor.username,req); sendJson(res,200,{law:result}); return;
+      const body=await readJson(req);
+      if(actor.role!=="owner"){
+        const current=await pool.query("SELECT country_id,administrative_area_id FROM world_laws WHERE id=$1",[lawMatch[1]]);
+        if(current.rowCount&&!(await isPublicLawScope(current.rows[0].country_id,current.rows[0].administrative_area_id))){sendJson(res,403,{error:"Accès propriétaire requis pour modifier une loi d'un territoire secret."});return;}
+        if(!(await isPublicLawScope(body.countryId,body.areaId))){sendJson(res,403,{error:"Accès propriétaire requis pour rattacher une loi à un territoire secret."});return;}
+      }
+      const result=await updateLaw(lawMatch[1],body,actor.username,req); sendJson(res,200,{law:result}); return;
     }
     const lawStatusMatch=url.pathname.match(/^\/api\/laws\/([0-9a-f-]+)\/status$/i);
     if (lawStatusMatch && method === "PATCH") {
       const actor=requireMutation(req,res); if(!actor)return;
-      const body=await readJson(req); await changeLawStatus(lawStatusMatch[1],String(body.status??""),Number(body.expectedRevision),actor.username,req); sendJson(res,200,{updated:true}); return;
+      const body=await readJson(req);
+      if(actor.role!=="owner"){
+        const current=await pool.query("SELECT country_id,administrative_area_id FROM world_laws WHERE id=$1",[lawStatusMatch[1]]);
+        if(current.rowCount&&!(await isPublicLawScope(current.rows[0].country_id,current.rows[0].administrative_area_id))){sendJson(res,403,{error:"Accès propriétaire requis pour publier une loi d'un territoire secret."});return;}
+      }
+      await changeLawStatus(lawStatusMatch[1],String(body.status??""),Number(body.expectedRevision),actor.username,req); sendJson(res,200,{updated:true}); return;
     }
     if (method === "GET" && url.pathname === "/api/settings") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{settings:await getSettings(),available:persistentAdminStore}); return; }
     if (method === "POST" && url.pathname === "/api/settings") {
@@ -795,7 +808,7 @@ const server = createServer(async (req,res)=>{
     if(settingDeleteMatch&&method==="DELETE"){const actor=requireMutation(req,res);if(!actor)return;const body=await readJson(req);await deleteSetting(settingDeleteMatch[1],settingDeleteMatch[2],Number(body.expectedRevision),actor.username,req);sendJson(res,200,{deleted:true});return;}
     if(method==="GET"&&url.pathname==="/api/export/configuration"){requireOwner(req,res);if(res.headersSent)return;res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Disposition":"attachment; filename=etheria-admin-configuration.json","Cache-Control":"no-store"});res.end(JSON.stringify(await exportAdminConfiguration(),null,2));return;}
 
-    if (method === "GET" && url.pathname === "/api/audit") { requireSession(req,res); if(res.headersSent)return; const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,{entries:await getAudit(viewer.role==="owner")}); return; }
+    if (method === "GET" && url.pathname === "/api/audit") { const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,{entries:await getAudit(viewer.role==="owner")}); return; }
     if (method === "GET" && url.pathname === "/api/admin-users") {
       requireOwner(req,res); if(res.headersSent)return; sendJson(res,200,{users:await listAdminUsers(),persistent:persistentAdminStore}); return;
     }
@@ -819,13 +832,42 @@ const server = createServer(async (req,res)=>{
     const countryMatch=url.pathname.match(/^\/api\/countries\/([0-9a-f-]+)$/i);
     if(countryMatch&&method==="PATCH"){const actor=requireMutation(req,res);if(!actor)return;const country=await updateCountry(countryMatch[1],await readJson(req),actor,req);sendJson(res,200,{country});return;}
     if(method==="GET"&&url.pathname==="/api/institutions"){const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{institutions:await getInstitutions(viewer.role==="owner")});return;}
-    if(method==="POST"&&url.pathname==="/api/institutions"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(null,await readJson(req),actor.username,req);sendJson(res,201,{institution});return;}
+    if(method==="POST"&&url.pathname==="/api/institutions"){
+      const actor=requireMutation(req,res);if(!actor)return;
+      const body=await readJson(req);
+      if(actor.role!=="owner"&&!(await isPublicInstitutionScope(body.countryId,body.visibility))){sendJson(res,403,{error:"Accès propriétaire requis pour créer une institution secrète."});return;}
+      const institution=await saveInstitution(null,body,actor.username,req);sendJson(res,201,{institution});return;
+    }
     const institutionMatch=url.pathname.match(/^\/api\/institutions\/([0-9a-f-]+)$/i);
-    if(institutionMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(institutionMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{institution});return;}
-    if(method==="POST"&&url.pathname==="/api/companions/catalog"){const actor=requireMutation(req,res);if(!actor)return;const species=await createCompanionSpecies(await readJson(req),actor.username,req);sendJson(res,201,{species});return;}
+    if(institutionMatch&&method==="PUT"){
+      const actor=requireMutation(req,res);if(!actor)return;
+      const body=await readJson(req);
+      if(actor.role!=="owner"){
+        const current=await pool.query("SELECT i.visibility,c.is_secret,c.continent_key FROM world_institutions i LEFT JOIN countries c ON c.id=i.country_id WHERE i.id=$1",[institutionMatch[1]]);
+        const row=current.rows[0];
+        if(row&&(row.visibility!=="public"||row.is_secret||row.continent_key==="umbrelune")){sendJson(res,403,{error:"Accès propriétaire requis pour modifier une institution secrète."});return;}
+        if(!(await isPublicInstitutionScope(body.countryId,body.visibility))){sendJson(res,403,{error:"Accès propriétaire requis pour rattacher une institution à un territoire secret."});return;}
+      }
+      const institution=await saveInstitution(institutionMatch[1],body,actor.username,req);sendJson(res,200,{institution});return;
+    }
+    if(method==="POST"&&url.pathname==="/api/companions/catalog"){
+      const actor=requireMutation(req,res);if(!actor)return;
+      const body=await readJson(req);
+      if(actor.role!=="owner"&&!(await isPublicCompanionRegion(String(body.regionKey??"")))){sendJson(res,403,{error:"Accès propriétaire requis pour créer une espèce dans une région secrète."});return;}
+      const species=await createCompanionSpecies(body,actor.username,req);sendJson(res,201,{species});return;
+    }
     if(method==="GET"&&url.pathname==="/api/companions/catalog"){requireSession(req,res);if(res.headersSent)return;const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{species:await getCompanionSpecies(viewer.role==="owner"),available:await tableExists("companion_species_catalog")});return;}
     const speciesMatch=url.pathname.match(/^\/api\/companions\/catalog\/([a-z0-9_]+)$/i);
-    if(speciesMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const species=await saveCompanionSpecies(speciesMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{species});return;}
+    if(speciesMatch&&method==="PUT"){
+      const actor=requireMutation(req,res);if(!actor)return;
+      const body=await readJson(req);
+      if(actor.role!=="owner"){
+        const current=await pool.query("SELECT region_key FROM companion_species_catalog WHERE species_key=$1",[speciesMatch[1]]);
+        if(current.rowCount&&!(await isPublicCompanionRegion(String(current.rows[0].region_key)))){sendJson(res,403,{error:"Accès propriétaire requis pour modifier une espèce d'une région secrète."});return;}
+        if(!(await isPublicCompanionRegion(String(body.regionKey??"")))){sendJson(res,403,{error:"Accès propriétaire requis pour déplacer une espèce vers une région secrète."});return;}
+      }
+      const species=await saveCompanionSpecies(speciesMatch[1],body,actor.username,req);sendJson(res,200,{species});return;
+    }
 
     sendJson(res,404,{error:"Route inconnue."});
   } catch(error) { handleError(error,res); }
