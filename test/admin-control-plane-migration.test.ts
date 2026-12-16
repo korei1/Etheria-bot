@@ -6,7 +6,7 @@ const migration = readFileSync("src/database/migrations/0036_admin_control_plane
 
 test("la migration du panneau crée les registres d'administration attendus", () => {
   for (const table of ["admin_users", "admin_settings", "world_laws", "world_institutions", "admin_audit_log"]) {
-    assert.match(migration, new RegExp("CREATE TABLE " + table + "\\\\b"));
+    assert.match(migration, new RegExp("CREATE TABLE " + table + "\\b"));
   }
 });
 
