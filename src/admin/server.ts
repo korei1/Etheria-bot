@@ -387,8 +387,8 @@ async function updateCountry(id:string,body:Record<string,unknown>,actor:Session
   if(current.is_secret && actor.role!=="owner")throw new Error("Seul le propriétaire peut modifier un pays secret.");
   const rawDisplay=body.displayName===undefined?current.display_name:String(body.displayName).trim();
   const rawCapital=body.capitalName===undefined?current.capital_name:String(body.capitalName).trim();
-  const displayName=current.is_secret&&!rawDisplay?null:rawDisplay;
-  const capitalName=current.is_secret&&!rawCapital?null:rawCapital;
+  const displayName=current.is_secret&&!rawDisplay?current.display_name:rawDisplay;
+  const capitalName=current.is_secret&&!rawCapital?current.capital_name:rawCapital;
   const origin=body.isOriginAvailable===undefined?current.is_origin_available:body.isOriginAvailable;
   if(typeof origin!=="boolean")throw new Error("Disponibilité d'origine invalide.");
   if(!current.is_secret && (!displayName || displayName.length>100 || !capitalName || capitalName.length>100))throw new Error("Le nom et la capitale doivent contenir de 1 à 100 caractères.");
