@@ -650,12 +650,20 @@ async function deleteSetting(namespace:string,key:string,expectedRevision:number
   await audit(actor,"delete","setting",namespace+"."+key,before.rows[0],null,req);
 }
 async function exportAdminConfiguration():Promise<Record<string,unknown>>{
-  const result:Record<string,unknown>={exportedAt:new Date().toISOString(),formatVersion:1,warning:"Export de configuration et d'audit uniquement. Ceci n'est pas une sauvegarde complète de la base."};
-  if(await tableExists("countries"))result.countries=(await pool.query("SELECT slug,continent_name,display_name,capital_name,is_secret,is_origin_available FROM countries ORDER BY slug")).rows;
+  const result:Record<string,unknown>={exportedAt:new Date().toISOString(),formatVersion:2,warning:"Export des données de configuration uniquement. Ceci n'est pas une sauvegarde complète de PostgreSQL et ne contient aucune donnée personnelle de joueur."};
+  if(await tableExists("world_continents"))result.continents=(await pool.query("SELECT continent_key,display_name,visibility,revision FROM world_continents ORDER BY continent_key")).rows;
+  if(await tableExists("countries"))result.countries=(await pool.query("SELECT slug,continent_key,continent_name,display_name,capital_name,is_secret,is_origin_available FROM countries ORDER BY slug")).rows;
+  if(await tableExists("world_geographic_features"))result.geographicFeatures=(await pool.query("SELECT feature_key,display_name,feature_type,continent_key,parent_feature_id,visibility,editorial_status,description,revision FROM world_geographic_features ORDER BY feature_key")).rows;
+  if(await tableExists("world_administrative_areas"))result.administrativeAreas=(await pool.query("SELECT area_key,display_name,country_id,area_type,parent_area_id,visibility,editorial_status,description,revision FROM world_administrative_areas ORDER BY area_key")).rows;
+  if(await tableExists("world_local_content"))result.localContent=(await pool.query("SELECT content_key,display_name,settlement_id,content_kind,visibility,editorial_status,description,cultural_tags,cultural_rationale,payload,start_day,end_day,revision FROM world_local_content ORDER BY content_key")).rows;
+  if(await tableExists("world_clock"))result.worldClock=(await pool.query("SELECT world_minute,anchored_at,world_minutes_per_real_minute,is_paused,revision,updated_at FROM world_clock WHERE singleton=TRUE")).rows;
+  if(await tableExists("world_time_zones"))result.timeZones=(await pool.query("SELECT zone_key,display_name,utc_offset_minutes,longitude_degrees,seasonal_clock_change,editorial_status,revision FROM world_time_zones ORDER BY zone_key")).rows;
   if(await tableExists("admin_settings"))result.settings=(await pool.query("SELECT namespace,setting_key,value,description,revision,updated_by,updated_at FROM admin_settings ORDER BY namespace,setting_key")).rows;
   if(await tableExists("world_laws"))result.laws=(await pool.query("SELECT law_key,title,scope,country_id,administrative_area_id,status,summary,content,sanctions,effective_at,revision FROM world_laws ORDER BY law_key")).rows;
   if(await tableExists("world_institutions"))result.institutions=(await pool.query("SELECT institution_key,display_name,institution_type,jurisdiction,country_id,administrative_area_id,authority_scope,description,visibility,editorial_status,revision FROM world_institutions ORDER BY institution_key")).rows;
+  if(await tableExists("companion_regions"))result.companionRegions=(await pool.query("SELECT region_key,display_name,visibility,revision FROM companion_regions ORDER BY region_key")).rows;
   if(await tableExists("companion_species_catalog"))result.companionSpecies=(await pool.query("SELECT species_key,display_name,region_key,element,editorial_status,availability_status,revision FROM companion_species_catalog ORDER BY species_key")).rows;
+  if(await tableExists("companion_species_forms"))result.companionSpeciesForms=(await pool.query("SELECT species_key,form_key,display_name,form_order FROM companion_species_forms ORDER BY species_key,form_order")).rows;
   if(await tableExists("admin_audit_log"))result.audit=(await pool.query("SELECT id,actor_username,action,resource_type,resource_id,before_data,after_data,created_at FROM admin_audit_log ORDER BY created_at DESC LIMIT 1000")).rows;
   if(await tableExists("admin_users"))result.adminUsers=(await pool.query("SELECT username,role,is_active,created_at,last_login_at FROM admin_users ORDER BY username")).rows;
   return result;
