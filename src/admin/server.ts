@@ -76,7 +76,7 @@ async function initializeAdminStore(): Promise<void> {
     );
   }
   const owners = await pool.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM admin_users WHERE role='owner' AND is_active=TRUE");
-  if (owners.rows[0]?.count < 1) throw new Error("La base doit conserver au moins un compte propriétaire actif.");
+  if ((owners.rows[0]?.count ?? 0) < 1) throw new Error("La base doit conserver au moins un compte propriétaire actif.");
 }
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
