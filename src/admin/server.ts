@@ -276,7 +276,7 @@ async function upsertSetting(body: Record<string, unknown>, actor: string, req: 
   if (!persistentAdminStore) throw new Error("Appliquez la migration 0036 pour activer les paramètres persistants.");
   const setting = validateSetting(body);
   const before = await pool.query("SELECT * FROM admin_settings WHERE namespace=$1 AND setting_key=$2", [setting.namespace, setting.key]);
-  if(before.rowCount && body.expectedRevision!==undefined && before.rows[0].revision!==Number(body.expectedRevision))throw new Error("Ce paramètre a changé : rechargez-le avant de le modifier.");
+  if(before.rowCount && (body.expectedRevision===undefined || before.rows[0].revision!==Number(body.expectedRevision)))throw new Error("Ce paramètre a changé : rechargez-le avant de le modifier.");
   const result = await pool.query(
     "INSERT INTO admin_settings(namespace,setting_key,value,description,updated_by) VALUES($1,$2,$3::jsonb,$4,$5) ON CONFLICT(namespace,setting_key) DO UPDATE SET value=EXCLUDED.value,description=EXCLUDED.description,revision=admin_settings.revision+1,updated_by=EXCLUDED.updated_by,updated_at=NOW() RETURNING namespace,setting_key,value,description,revision,updated_by,updated_at",
     [setting.namespace, setting.key, JSON.stringify(setting.value), setting.description, actor]
@@ -413,13 +413,15 @@ async function authenticate(username: string, password: string): Promise<{userna
 
 async function getCountries(): Promise<Array<Record<string,unknown>>> {
   if (!(await tableExists("countries"))) return [];
-  const result=await pool.query("SELECT id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available FROM countries ORDER BY continent_name,display_name NULLS LAST,slug");
+  const result=await pool.query("SELECT id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available,admin_revision FROM countries ORDER BY continent_name,display_name NULLS LAST,slug");
   return result.rows.map(row=>({...row,display_name:row.is_secret?"Pays secret":row.display_name,capital_name:row.is_secret?"Non communiqué":row.capital_name}));
 }
 async function updateCountry(id:string,body:Record<string,unknown>,actor:Session,req:IncomingMessage):Promise<Record<string,unknown>> {
   const before=await pool.query("SELECT * FROM countries WHERE id=$1",[id]);
   if(!before.rowCount)throw new Error("Pays introuvable.");
   const current=before.rows[0];
+  const expectedRevision=Number(body.expectedRevision);
+  if(current.admin_revision!==expectedRevision)throw new Error("Ce pays a changé : rechargez-le avant de le modifier.");
   if(current.is_secret && actor.role!=="owner")throw new Error("Seul le propriétaire peut modifier un pays secret.");
   const rawDisplay=body.displayName===undefined?current.display_name:String(body.displayName).trim();
   const rawCapital=body.capitalName===undefined?current.capital_name:String(body.capitalName).trim();
@@ -431,7 +433,8 @@ async function updateCountry(id:string,body:Record<string,unknown>,actor:Session
   if(current.is_secret && ((displayName===null)!==(capitalName===null) || (displayName!==null&&(displayName.length<2||displayName.length>100||capitalName.length<2||capitalName.length>100))))throw new Error("Pour révéler un pays secret, renseignez un nom et une capitale valides.");
   if(current.is_secret && origin)throw new Error("Un pays secret ne peut pas être choisi comme pays d'origine.");
   if(current.is_secret && (displayName!==current.display_name || capitalName!==current.capital_name) && actor.role!=="owner")throw new Error("Modification interdite.");
-  const result=await pool.query("UPDATE countries SET display_name=$2,capital_name=$3,is_origin_available=$4 WHERE id=$1 RETURNING id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available",[id,displayName,capitalName,origin]);
+  const result=await pool.query("UPDATE countries SET display_name=$2,capital_name=$3,is_origin_available=$4,admin_revision=admin_revision+1 WHERE id=$1 AND admin_revision=$5 RETURNING id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available,admin_revision",[id,displayName,capitalName,origin,expectedRevision]);
+  if(!result.rowCount)throw new Error("Ce pays a changé : rechargez-le avant de le modifier.");
   const after=result.rows[0];
   await audit(actor.username,"update","country",id,current,after,req);
   return {...after,display_name:after.is_secret?"Pays secret":after.display_name,capital_name:after.is_secret?"Non communiqué":after.capital_name};
@@ -536,7 +539,7 @@ async function rollbackAuditEntry(id:string,actor:string,req:IncomingMessage):Pr
     const result=await pool.query("UPDATE world_institutions SET institution_key=$2,display_name=$3,institution_type=$4,jurisdiction=$5,country_id=$6,administrative_area_id=$7,visibility=$8,editorial_status=$9,authority_scope=$10,description=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 RETURNING *",[log.resource_id,before.institution_key,before.display_name,before.institution_type,before.jurisdiction,before.country_id,before.administrative_area_id,before.visibility,before.editorial_status,before.authority_scope,before.description,actor]);restored=result.rows[0];
   }else if(log.resource_type==="country"){
     const now=await pool.query("SELECT * FROM countries WHERE id=$1",[log.resource_id]);if(!now.rowCount)throw new Error("Le pays est introuvable.");current=now.rows[0];
-    const result=await pool.query("UPDATE countries SET display_name=$2,capital_name=$3,is_origin_available=$4 WHERE id=$1 RETURNING id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available",[log.resource_id,before.display_name,before.capital_name,before.is_origin_available]);restored=result.rows[0];
+    const result=await pool.query("UPDATE countries SET display_name=$2,capital_name=$3,is_origin_available=$4,admin_revision=admin_revision+1 WHERE id=$1 RETURNING id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available,admin_revision",[log.resource_id,before.display_name,before.capital_name,before.is_origin_available]);restored=result.rows[0];
   }else if(log.resource_type==="companion_species"){
     const key=String(log.resource_id);const now=await pool.query("SELECT * FROM companion_species_catalog WHERE species_key=$1",[key]);if(!now.rowCount)throw new Error("L'espèce est introuvable.");current=now.rows[0];
     const result=await pool.query("UPDATE companion_species_catalog SET display_name=$2,region_key=$3,element=$4,editorial_status=$5,availability_status=$6,revision=revision+1,updated_at=NOW() WHERE species_key=$1 RETURNING *",[key,before.display_name,before.region_key,before.element,before.editorial_status,before.availability_status]);restored=result.rows[0];
