@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { Pool } from "pg";
 import { updatePersistedSpeciesDefinition } from "../modules/companions/companion-species-catalog-repository.js";
+import { projectWorldMinute } from "../modules/world/world-clock.js";
 
 type Role = "owner" | "developer";
 interface AdminUser { username: string; role: Role; passwordHash: string; }
@@ -187,10 +188,13 @@ async function getOverview(): Promise<Record<string, unknown>> {
     checkedAt: new Date().toISOString(), tables,
     metrics: [
       metric("Comptes joueurs", count("accounts"), "users"),
+      metric("Joueurs actifs (7 jours)", await tableExists("accounts") ? await scalarCount("SELECT COUNT(*) FROM accounts WHERE status='active' AND last_seen_at >= NOW()-INTERVAL '7 days'") : null, "users"),
+      metric("Profils créés", count("player_profiles"), "user-round"),
       metric("Personnages actifs", await tableExists("characters") ? await scalarCount("SELECT COUNT(*) FROM characters WHERE status='active'") : null, "user-round"),
       metric("Personnages décédés", await tableExists("characters") ? await scalarCount("SELECT COUNT(*) FROM characters WHERE status='deceased'") : null, "user-round"),
       metric("Compagnons", count("companion_instances"), "paw-print"),
-      metric("Transactions", count("currency_transactions"), "coins")
+      metric("Transactions", count("currency_transactions"), "coins"),
+      metric("Teas en circulation", await tableExists("wallets") ? await scalarCount("SELECT COALESCE(SUM(balance),0) FROM wallets WHERE currency_code='TEAS'") : null, "coins")
     ]
   };
 }
@@ -229,11 +233,11 @@ async function getSchema(): Promise<Array<Record<string, unknown>>> {
   return result.rows;
 }
 async function getDiagnostics(): Promise<Record<string, unknown>> {
-  const expected = ["accounts","account_identities","player_profiles","currencies","wallets","currency_transactions","characters","companion_regions","companion_species_catalog","companion_instances","world_continents","countries","world_administrative_areas","world_settlements","world_local_content","world_clock","world_institutions","admin_users","admin_settings","world_laws","admin_audit_log"];
+  const expected = ["accounts","account_identities","player_profiles","currencies","wallets","currency_transactions","characters","companion_regions","companion_species_catalog","companion_instances","world_continents","countries","world_administrative_areas","world_settlements","world_local_content","world_clock","world_time_zones","world_institutions","admin_users","admin_settings","world_laws","admin_audit_log"];
   const present: string[] = [], missing: string[] = [];
   for (const table of expected) (await tableExists(table) ? present : missing).push(table);
   const migration = await pool.query<{ exists: boolean }>("SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists");
-  const security = await pool.query<{ table_name:string; row_security:boolean }>("SELECT c.relname AS table_name,c.relrowsecurity AS row_security FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname=ANY($1)",[["accounts","account_identities","player_profiles","characters","companion_instances","admin_users","admin_settings","world_laws","world_institutions","admin_audit_log"]]);
+  const security = await pool.query<{ table_name:string; row_security:boolean }>("SELECT c.relname AS table_name,c.relrowsecurity AS row_security FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname=ANY($1)",[["accounts","account_identities","player_profiles","characters","companion_instances","admin_users","admin_settings","world_laws","world_institutions","world_clock","world_time_zones","admin_audit_log"]]);
   const exposed = security.rows.filter(row=>!row.row_security).map(row=>row.table_name);
   const checks: Array<{ name: string; status: string; detail: string }> = [
     { name: "Connexion PostgreSQL", status: "ok", detail: "La base répond à SELECT 1." },
@@ -244,6 +248,50 @@ async function getDiagnostics(): Promise<Record<string, unknown>> {
     { name: "Sauvegarde restaurable", status: "unknown", detail: "Aucune vérification de restauration automatique n'est configurée. Vérifier la sauvegarde Supabase manuellement." }
   ];
   return { checkedAt: new Date().toISOString(), checks, presentTables: present, missingTables: missing, note: "Diagnostic en lecture seule. Aucune migration, correction ou sauvegarde n'est lancée depuis cette page." };
+}
+async function getWorldClock(): Promise<Record<string, unknown>> {
+  if (!(await tableExists("world_clock"))) return { available: false };
+  const result = await pool.query(
+    "SELECT world_minute::text,anchored_at,world_minutes_per_real_minute::text,is_paused,revision,updated_at FROM world_clock WHERE singleton=TRUE"
+  );
+  const row = result.rows[0];
+  if (!row) return { available: true, configured: false };
+  const worldMinute = projectWorldMinute({
+    worldMinute: Number(row.world_minute),
+    anchoredAt: new Date(row.anchored_at),
+    worldMinutesPerRealMinute: Number(row.world_minutes_per_real_minute),
+    paused: row.is_paused
+  }, new Date());
+  const absoluteDay = Math.floor(worldMinute / 1440) + 1;
+  const dayOfYear = ((absoluteDay - 1) % 120) + 1;
+  return {
+    available: true, configured: true, worldMinute,
+    year: Math.floor((absoluteDay - 1) / 120) + 1,
+    dayOfYear, cycle: Math.floor((dayOfYear - 1) / 24) + 1,
+    dayOfCycle: ((dayOfYear - 1) % 24) + 1,
+    hour: Math.floor((worldMinute % 1440) / 60),
+    minute: worldMinute % 60,
+    speed: Number(row.world_minutes_per_real_minute),
+    isPaused: row.is_paused, revision: row.revision, updatedAt: row.updated_at
+  };
+}
+async function updateWorldClock(body: Record<string, unknown>, actor: string, req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!(await tableExists("world_clock"))) throw new Error("Appliquez la migration 0032 pour activer l'horloge mondiale.");
+  if (typeof body.isPaused !== "boolean") throw new Error("L'état de pause doit être explicite.");
+  const speed = Number(body.speed);
+  const expectedRevision = Number(body.expectedRevision);
+  if (!Number.isFinite(speed) || speed < 0 || speed > 999999.999999) throw new Error("La vitesse doit être comprise entre 0 et 999999,999999 minute Etheria par minute réelle.");
+  if (!Number.isInteger(expectedRevision) || expectedRevision < 1) throw new Error("Révision de l'horloge invalide.");
+  const before = await pool.query("SELECT * FROM world_clock WHERE singleton=TRUE");
+  if (!before.rowCount) throw new Error("L'horloge mondiale n'est pas initialisée.");
+  if (before.rows[0].revision !== expectedRevision) throw new Error("L'horloge a changé : rechargez-la avant de la modifier.");
+  const result = await pool.query(
+    "UPDATE world_clock SET world_minute=world_minute+CASE WHEN is_paused THEN 0 ELSE FLOOR(EXTRACT(EPOCH FROM (NOW()-anchored_at))/60*world_minutes_per_real_minute)::bigint END,anchored_at=NOW(),world_minutes_per_real_minute=$1,is_paused=$2,revision=revision+1,updated_at=NOW() WHERE singleton=TRUE AND revision=$3 RETURNING *",
+    [speed,body.isPaused,expectedRevision]
+  );
+  if (!result.rowCount) throw new Error("L'horloge a changé : rechargez-la avant de la modifier.");
+  await audit(actor,"update","world_clock","singleton",before.rows[0],result.rows[0],req);
+  return result.rows[0];
 }
 async function getLaws(includeSecret: boolean): Promise<Array<Record<string, unknown>>> {
   if (!(await tableExists("world_laws"))) return [];
@@ -573,6 +621,9 @@ async function rollbackAuditEntry(id:string,actor:string,req:IncomingMessage):Pr
   }else if(log.resource_type==="country"){
     const now=await pool.query("SELECT * FROM countries WHERE id=$1",[log.resource_id]);if(!now.rowCount)throw new Error("Le pays est introuvable.");current=now.rows[0];
     const result=await pool.query("UPDATE countries SET display_name=$2,capital_name=$3,is_origin_available=$4,admin_revision=admin_revision+1 WHERE id=$1 RETURNING id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available,admin_revision",[log.resource_id,before.display_name,before.capital_name,before.is_origin_available]);restored=result.rows[0];
+  }else if(log.resource_type==="world_clock"){
+    const now=await pool.query("SELECT * FROM world_clock WHERE singleton=TRUE");if(!now.rowCount)throw new Error("L'horloge mondiale n'est pas initialisée.");current=now.rows[0];
+    const result=await pool.query("UPDATE world_clock SET world_minute=world_minute+CASE WHEN is_paused THEN 0 ELSE FLOOR(EXTRACT(EPOCH FROM (NOW()-anchored_at))/60*world_minutes_per_real_minute)::bigint END,anchored_at=NOW(),world_minutes_per_real_minute=$1,is_paused=$2,revision=revision+1,updated_at=NOW() WHERE singleton=TRUE RETURNING *",[Number(before.world_minutes_per_real_minute),Boolean(before.is_paused)]);restored=result.rows[0];
   }else if(log.resource_type==="companion_species"){
     const key=String(log.resource_id);const now=await pool.query("SELECT * FROM companion_species_catalog WHERE species_key=$1",[key]);if(!now.rowCount)throw new Error("L'espèce est introuvable.");current=now.rows[0];
     const result=await pool.query("UPDATE companion_species_catalog SET display_name=$2,region_key=$3,element=$4,editorial_status=$5,availability_status=$6,revision=revision+1,updated_at=NOW() WHERE species_key=$1 RETURNING *",[key,before.display_name,before.region_key,before.element,before.editorial_status,before.availability_status]);restored=result.rows[0];
@@ -664,6 +715,11 @@ const server = createServer(async (req,res)=>{
     if (method === "GET" && url.pathname === "/api/stats/activity") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getActivityStats()); return; }
     if (method === "GET" && url.pathname === "/api/players") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{players:await getPlayers()}); return; }
     if (method === "GET" && url.pathname === "/api/schema") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{columns:await getSchema()}); return; }
+    if (method === "GET" && url.pathname === "/api/world-clock") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getWorldClock()); return; }
+    if (method === "PATCH" && url.pathname === "/api/world-clock") {
+      const actor=requireMutation(req,res); if(!actor)return;
+      const updated=await updateWorldClock(await readJson(req),actor.username,req); sendJson(res,200,{updated:true,revision:updated.revision}); return;
+    }
     if (method === "GET" && url.pathname === "/api/diagnostics") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getDiagnostics()); return; }
     if (method === "GET" && url.pathname === "/api/laws") { const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,{laws:await getLaws(viewer.role==="owner")}); return; }
     if (method === "GET" && url.pathname === "/api/laws/meta") { const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
