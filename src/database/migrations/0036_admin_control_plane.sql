@@ -120,6 +120,28 @@ COMMIT;
 CREATE INDEX world_institutions_jurisdiction_idx ON world_institutions(jurisdiction,institution_type,editorial_status);
 CREATE INDEX world_institutions_country_idx ON world_institutions(country_id) WHERE country_id IS NOT NULL;
 
+
+CREATE FUNCTION enforce_institution_secret_visibility()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $institution_visibility$
+BEGIN
+  IF NEW.visibility = 'public' AND EXISTS (
+    SELECT 1 FROM countries c
+    WHERE c.id = NEW.country_id AND c.continent_key = 'umbrelune'
+  ) THEN
+    RAISE EXCEPTION 'Une institution d''Umbrelune ne peut pas être publique';
+  END IF;
+  RETURN NEW;
+END;
+$institution_visibility$;
+
+CREATE TRIGGER world_institutions_secret_visibility
+  BEFORE INSERT OR UPDATE OF country_id, visibility
+  ON world_institutions
+  FOR EACH ROW
+  EXECUTE FUNCTION enforce_institution_secret_visibility();
+
 CREATE TABLE admin_audit_log (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   actor_username TEXT NOT NULL,
