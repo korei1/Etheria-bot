@@ -58,7 +58,7 @@ test("la migration SQL est syntaxiquement équilibrée et se termine au COMMIT",
   assert.notEqual(state, "double");
   assert.notEqual(state, "block");
   assert.match(migration, /COMMIT;\s*$/);
-  assert.doesNotMatch(migration, /\),\s*display_name/);
+  assert.doesNotMatch(migration, /^\),/m);
 });
 
 test("le journal d'audit est protégé contre la modification et la suppression", () => {
