@@ -228,15 +228,19 @@ async function getSchema(): Promise<Array<Record<string, unknown>>> {
   return result.rows;
 }
 async function getDiagnostics(): Promise<Record<string, unknown>> {
-  const expected = ["accounts","account_identities","player_profiles","currencies","wallets","currency_transactions","characters","companion_instances","world_continents","countries","world_administrative_areas","world_settlements","admin_users","admin_settings","world_laws","admin_audit_log"];
+  const expected = ["accounts","account_identities","player_profiles","currencies","wallets","currency_transactions","characters","companion_regions","companion_species_catalog","companion_instances","world_continents","countries","world_administrative_areas","world_settlements","world_local_content","world_clock","world_institutions","admin_users","admin_settings","world_laws","admin_audit_log"];
   const present: string[] = [], missing: string[] = [];
   for (const table of expected) (await tableExists(table) ? present : missing).push(table);
   const migration = await pool.query<{ exists: boolean }>("SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists");
+  const security = await pool.query<{ table_name:string; row_security:boolean }>("SELECT c.relname AS table_name,c.relrowsecurity AS row_security FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname=ANY($1)",[["accounts","account_identities","player_profiles","characters","companion_instances","admin_users","admin_settings","world_laws","world_institutions","admin_audit_log"]]);
+  const exposed = security.rows.filter(row=>!row.row_security).map(row=>row.table_name);
   const checks: Array<{ name: string; status: string; detail: string }> = [
     { name: "Connexion PostgreSQL", status: "ok", detail: "La base répond à SELECT 1." },
     { name: "Schéma de contrôle", status: persistentAdminStore ? "ok" : "missing", detail: persistentAdminStore ? "Comptes, paramètres et journal persistants disponibles." : "Migration 0036 non appliquée : comptes et configuration restent en mode bootstrap." },
     { name: "Registre des migrations", status: migration.rows[0]?.exists ? "ok" : "missing", detail: migration.rows[0]?.exists ? "Registre détecté." : "Aucun registre schema_migrations détecté." },
-    { name: "Tables attendues", status: missing.length === 0 ? "ok" : "warning", detail: present.length + " présentes, " + missing.length + " absentes : " + missing.join(", ") }
+    { name: "Tables attendues", status: missing.length === 0 ? "ok" : "warning", detail: present.length + " présentes, " + missing.length + " absentes : " + missing.join(", ") },
+    { name: "Row Level Security", status: exposed.length === 0 ? "ok" : "warning", detail: exposed.length ? "RLS désactivé sur : " + exposed.join(", ") : "RLS activé sur les tables sensibles détectées." },
+    { name: "Sauvegarde restaurable", status: "unknown", detail: "Aucune vérification de restauration automatique n'est configurée. Vérifier la sauvegarde Supabase manuellement." }
   ];
   return { checkedAt: new Date().toISOString(), checks, presentTables: present, missingTables: missing, note: "Diagnostic en lecture seule. Aucune migration, correction ou sauvegarde n'est lancée depuis cette page." };
 }
