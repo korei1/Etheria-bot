@@ -307,7 +307,9 @@ async function getLaws(includeSecret: boolean): Promise<Array<Record<string, unk
     "CASE WHEN c.is_secret=TRUE AND $1::boolean=FALSE THEN 'Pays secret' ELSE c.display_name END AS country_name," +
     "CASE WHEN $1::boolean=FALSE AND (c.is_secret=TRUE OR a.visibility='discovery_locked') THEN 'Territoire non communiqué' ELSE a.display_name END AS area_name " +
     "FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id " +
-    "LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id ORDER BY l.updated_at DESC",
+    "LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id " +
+    "WHERE ($1::boolean OR (COALESCE(c.is_secret,FALSE)=FALSE AND COALESCE(a.visibility,'public')='public')) " +
+    "ORDER BY l.updated_at DESC",
     [includeSecret]
   );
   return result.rows;
@@ -425,10 +427,17 @@ async function changeLawStatus(id: string, status: string, expectedRevision:numb
   if(!result.rowCount)throw new Error("Cette loi a changé : rechargez-la avant de modifier son statut.");
   await audit(actor,"status_change","law",id,before.rows[0],result.rows[0],req);
 }
-async function getAudit(): Promise<Array<Record<string, unknown>>> {
+async function getAudit(includeSecret:boolean): Promise<Array<Record<string, unknown>>> {
   if (!(await tableExists("admin_audit_log"))) return [];
   const result = await pool.query("SELECT id,actor_username,action,resource_type,resource_id,before_data,after_data,request_ip,created_at FROM admin_audit_log ORDER BY created_at DESC LIMIT 200");
-  return result.rows;
+  if(includeSecret)return result.rows;
+  const hidden = new Map<string,Set<string>>();
+  const addHidden = (type:string, ids:string[]) => hidden.set(type,new Set(ids));
+  if(await tableExists("countries"))addHidden("country",(await pool.query("SELECT id::text FROM countries WHERE is_secret=TRUE")).rows.map(row=>String(row.id)));
+  if(await tableExists("world_laws"))addHidden("law",(await pool.query("SELECT l.id::text FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id WHERE c.is_secret=TRUE OR a.visibility='discovery_locked'")).rows.map(row=>String(row.id)));
+  if(await tableExists("world_institutions"))addHidden("institution",(await pool.query("SELECT i.id::text FROM world_institutions i LEFT JOIN countries c ON c.id=i.country_id WHERE i.visibility<>'public' OR c.continent_key='umbrelune' OR c.is_secret=TRUE")).rows.map(row=>String(row.id)));
+  if(await tableExists("companion_species_catalog")&&await tableExists("companion_regions"))addHidden("companion_species",(await pool.query("SELECT s.species_key FROM companion_species_catalog s JOIN companion_regions r ON r.region_key=s.region_key WHERE r.visibility<>'public'")).rows.map(row=>String(row.species_key)));
+  return result.rows.filter(entry=>!hidden.get(String(entry.resource_type))?.has(String(entry.resource_id)));
 }
 async function listAdminUsers(): Promise<Array<Record<string, unknown>>> {
   if (!persistentAdminStore) return BOOTSTRAP_USERS.map(u=>({username:u.username,role:u.role,is_active:true,source:"environment"}));
@@ -579,10 +588,29 @@ async function createCompanionSpecies(body:Record<string,unknown>,actor:string,r
   await audit(actor,"create","companion_species",key,null,result.rows[0],req);return result.rows[0];
 }
 
-async function getCompanionSpecies():Promise<Array<Record<string,unknown>>>{
+async function getCompanionSpecies(includeSecret:boolean):Promise<Array<Record<string,unknown>>>{
   if(!(await tableExists("companion_species_catalog")))return[];
-  const result=await pool.query("SELECT s.species_key,s.display_name,s.region_key,r.display_name AS region_name,s.element,s.editorial_status,s.availability_status,s.revision,s.updated_at,(SELECT COUNT(*)::int FROM companion_species_forms f WHERE f.species_key=s.species_key) AS forms_count FROM companion_species_catalog s JOIN companion_regions r ON r.region_key=s.region_key ORDER BY r.display_name,s.display_name");
+  const result=await pool.query(
+    "SELECT s.species_key,s.display_name,s.region_key,r.display_name AS region_name,s.element,s.editorial_status,s.availability_status,s.revision,s.updated_at,(SELECT COUNT(*)::int FROM companion_species_forms f WHERE f.species_key=s.species_key) AS forms_count FROM companion_species_catalog s JOIN companion_regions r ON r.region_key=s.region_key WHERE ($1::boolean OR r.visibility='public') ORDER BY r.display_name,s.display_name",
+    [includeSecret]
+  );
   return result.rows;
+}
+async function isPublicCompanionRegion(regionKey:string):Promise<boolean>{
+  const result=await pool.query("SELECT visibility FROM companion_regions WHERE region_key=$1",[regionKey]);
+  return result.rows[0]?.visibility==="public";
+}
+async function isPublicLawScope(countryId:unknown,areaId:unknown):Promise<boolean>{
+  if(!countryId)return !areaId;
+  const result=await pool.query("SELECT c.is_secret,a.visibility FROM countries c LEFT JOIN world_administrative_areas a ON a.id=$2 WHERE c.id=$1",[countryId,areaId??null]);
+  const row=result.rows[0];
+  return !!row&&!row.is_secret&&(!areaId||row.visibility==="public");
+}
+async function isPublicInstitutionScope(countryId:unknown,visibility:unknown):Promise<boolean>{
+  if(visibility!=="public")return false;
+  if(!countryId)return true;
+  const result=await pool.query("SELECT is_secret,continent_key FROM countries WHERE id=$1",[countryId]);
+  return !!result.rows[0]&&!result.rows[0].is_secret&&result.rows[0].continent_key!=="umbrelune";
 }
 async function saveCompanionSpecies(key:string,body:Record<string,unknown>,actor:string,req:IncomingMessage):Promise<Record<string,unknown>>{
   if(!(await tableExists("companion_species_catalog")))throw new Error("Appliquez la migration 0023 pour activer le catalogue des espèces.");
@@ -767,7 +795,7 @@ const server = createServer(async (req,res)=>{
     if(settingDeleteMatch&&method==="DELETE"){const actor=requireMutation(req,res);if(!actor)return;const body=await readJson(req);await deleteSetting(settingDeleteMatch[1],settingDeleteMatch[2],Number(body.expectedRevision),actor.username,req);sendJson(res,200,{deleted:true});return;}
     if(method==="GET"&&url.pathname==="/api/export/configuration"){requireOwner(req,res);if(res.headersSent)return;res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Disposition":"attachment; filename=etheria-admin-configuration.json","Cache-Control":"no-store"});res.end(JSON.stringify(await exportAdminConfiguration(),null,2));return;}
 
-    if (method === "GET" && url.pathname === "/api/audit") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{entries:await getAudit()}); return; }
+    if (method === "GET" && url.pathname === "/api/audit") { requireSession(req,res); if(res.headersSent)return; const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,{entries:await getAudit(viewer.role==="owner")}); return; }
     if (method === "GET" && url.pathname === "/api/admin-users") {
       requireOwner(req,res); if(res.headersSent)return; sendJson(res,200,{users:await listAdminUsers(),persistent:persistentAdminStore}); return;
     }
@@ -795,7 +823,7 @@ const server = createServer(async (req,res)=>{
     const institutionMatch=url.pathname.match(/^\/api\/institutions\/([0-9a-f-]+)$/i);
     if(institutionMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(institutionMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{institution});return;}
     if(method==="POST"&&url.pathname==="/api/companions/catalog"){const actor=requireMutation(req,res);if(!actor)return;const species=await createCompanionSpecies(await readJson(req),actor.username,req);sendJson(res,201,{species});return;}
-    if(method==="GET"&&url.pathname==="/api/companions/catalog"){requireSession(req,res);if(res.headersSent)return;sendJson(res,200,{species:await getCompanionSpecies(),available:await tableExists("companion_species_catalog")});return;}
+    if(method==="GET"&&url.pathname==="/api/companions/catalog"){requireSession(req,res);if(res.headersSent)return;const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{species:await getCompanionSpecies(viewer.role==="owner"),available:await tableExists("companion_species_catalog")});return;}
     const speciesMatch=url.pathname.match(/^\/api\/companions\/catalog\/([a-z0-9_]+)$/i);
     if(speciesMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const species=await saveCompanionSpecies(speciesMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{species});return;}
 
