@@ -429,6 +429,23 @@ async function saveInstitution(id:string|null,body:Record<string,unknown>,actor:
   const result=await pool.query("INSERT INTO world_institutions(institution_key,display_name,institution_type,jurisdiction,country_id,administrative_area_id,visibility,editorial_status,authority_scope,description,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *",[v.key,v.name,v.type,v.jurisdiction,v.countryId,v.areaId,v.visibility,v.status,v.authorityScope,v.description,actor]);
   await audit(actor,"create","institution",String(result.rows[0].id),null,result.rows[0],req);return result.rows[0];
 }
+
+async function createCompanionSpecies(body:Record<string,unknown>,actor:string,req:IncomingMessage):Promise<Record<string,unknown>>{
+  if(!(await tableExists("companion_species_catalog")))throw new Error("Appliquez la migration 0023 pour activer le catalogue des espèces.");
+  const key=typeof body.speciesKey==="string"?body.speciesKey.trim().toLowerCase():"";
+  const name=typeof body.displayName==="string"?body.displayName.trim():"";
+  const region=typeof body.regionKey==="string"?body.regionKey:"";
+  const element=body.element,status=body.editorialStatus??"draft",availability=body.availabilityStatus??"unavailable";
+  if(!/^[a-z][a-z0-9_]{1,79}$/.test(key))throw new Error("Identifiant d'espèce invalide.");
+  if(name.length<2||name.length>100)throw new Error("Nom d'espèce invalide.");
+  if(!["eau","feu","electrique","terre","air","magie","psy","ombre"].includes(String(element)))throw new Error("Élément invalide.");
+  if(!["draft","approved"].includes(String(status))||!["unavailable","discoverable","available","retired"].includes(String(availability)))throw new Error("Statut d'espèce invalide.");
+  if(status==="draft"&&availability!=="unavailable")throw new Error("Une espèce en brouillon doit rester indisponible.");
+  const result=await pool.query("INSERT INTO companion_species_catalog(species_key,display_name,region_key,element,editorial_status,availability_status) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",[key,name,region,element,status,availability]);
+  await pool.query("INSERT INTO companion_species_admin_events(action,entity_type,entity_key,revision,before_state,after_state) VALUES('species_created','species',$1,$2,NULL,$3::jsonb)",[key,result.rows[0].revision,JSON.stringify(result.rows[0])]);
+  await audit(actor,"create","companion_species",key,null,result.rows[0],req);return result.rows[0];
+}
+
 async function getCompanionSpecies():Promise<Array<Record<string,unknown>>>{
   if(!(await tableExists("companion_species_catalog")))return[];
   const result=await pool.query("SELECT s.species_key,s.display_name,s.region_key,r.display_name AS region_name,s.element,s.editorial_status,s.availability_status,s.revision,s.updated_at,(SELECT COUNT(*)::int FROM companion_species_forms f WHERE f.species_key=s.species_key) AS forms_count FROM companion_species_catalog s JOIN companion_regions r ON r.region_key=s.region_key ORDER BY r.display_name,s.display_name");
@@ -555,6 +572,7 @@ const server = createServer(async (req,res)=>{
     if(method==="POST"&&url.pathname==="/api/institutions"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(null,await readJson(req),actor.username,req);sendJson(res,201,{institution});return;}
     const institutionMatch=url.pathname.match(/^\/api\/institutions\/([0-9a-f-]+)$/i);
     if(institutionMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(institutionMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{institution});return;}
+    if(method==="POST"&&url.pathname==="/api/companions/catalog"){const actor=requireMutation(req,res);if(!actor)return;const species=await createCompanionSpecies(await readJson(req),actor.username,req);sendJson(res,201,{species});return;}
     if(method==="GET"&&url.pathname==="/api/companions/catalog"){requireSession(req,res);if(res.headersSent)return;sendJson(res,200,{species:await getCompanionSpecies(),available:await tableExists("companion_species_catalog")});return;}
     const speciesMatch=url.pathname.match(/^\/api\/companions\/catalog\/([a-z0-9_]+)$/i);
     if(speciesMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const species=await saveCompanionSpecies(speciesMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{species});return;}
