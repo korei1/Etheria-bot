@@ -665,8 +665,8 @@ const server = createServer(async (req,res)=>{
     if (method === "GET" && url.pathname === "/api/players") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{players:await getPlayers()}); return; }
     if (method === "GET" && url.pathname === "/api/schema") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{columns:await getSchema()}); return; }
     if (method === "GET" && url.pathname === "/api/diagnostics") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getDiagnostics()); return; }
-    if (method === "GET" && url.pathname === "/api/laws") { requireSession(req,res); if(res.headersSent)return; const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,{laws:await getLaws(viewer.role==="owner")}); return; }
-    if (method === "GET" && url.pathname === "/api/laws/meta") { requireSession(req,res); if(res.headersSent)return; const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
+    if (method === "GET" && url.pathname === "/api/laws") { const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,{laws:await getLaws(viewer.role==="owner")}); return; }
+    if (method === "GET" && url.pathname === "/api/laws/meta") { const viewer=requireSession(req,res); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
     if (method === "POST" && url.pathname === "/api/laws") {
       const actor=requireMutation(req,res); if(!actor)return;
       const result=await createLaw(await readJson(req),actor.username,req); sendJson(res,201,{law:result}); return;
@@ -715,10 +715,10 @@ const server = createServer(async (req,res)=>{
       const user=await updateAdminUser(adminMatch[1],await readJson(req),actor.username,req); sendJson(res,200,{user}); return;
     }
 
-    if(method==="GET"&&url.pathname==="/api/countries"){requireSession(req,res);if(res.headersSent)return;const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{countries:await getCountries(viewer.role==="owner")});return;}
+    if(method==="GET"&&url.pathname==="/api/countries"){const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{countries:await getCountries(viewer.role==="owner")});return;}
     const countryMatch=url.pathname.match(/^\/api\/countries\/([0-9a-f-]+)$/i);
     if(countryMatch&&method==="PATCH"){const actor=requireMutation(req,res);if(!actor)return;const country=await updateCountry(countryMatch[1],await readJson(req),actor,req);sendJson(res,200,{country});return;}
-    if(method==="GET"&&url.pathname==="/api/institutions"){requireSession(req,res);if(res.headersSent)return;const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{institutions:await getInstitutions(viewer.role==="owner")});return;}
+    if(method==="GET"&&url.pathname==="/api/institutions"){const viewer=requireSession(req,res);if(!viewer)return;sendJson(res,200,{institutions:await getInstitutions(viewer.role==="owner")});return;}
     if(method==="POST"&&url.pathname==="/api/institutions"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(null,await readJson(req),actor.username,req);sendJson(res,201,{institution});return;}
     const institutionMatch=url.pathname.match(/^\/api\/institutions\/([0-9a-f-]+)$/i);
     if(institutionMatch&&method==="PUT"){const actor=requireMutation(req,res);if(!actor)return;const institution=await saveInstitution(institutionMatch[1],await readJson(req),actor.username,req);sendJson(res,200,{institution});return;}
