@@ -81,7 +81,7 @@ Le répertoire de travail doit être la racine du dépôt pour servir admin/publ
 
 - DATABASE_URL : URL PostgreSQL serveur, SSL requis en production.
 - ADMIN_SESSION_SECRET : secret aléatoire d'au moins 32 caractères.
-- ADMIN_USERS_JSON : comptes bootstrap privés.
+- ADMIN_USERS_JSON : comptes bootstrap privés pour le premier démarrage ou avant la migration 0036. Une fois les comptes persistés dans `admin_users`, cette variable peut être retirée.
 - ADMIN_PORT : facultatif, 3001 par défaut.
 - ADMIN_HOST : facultatif, 0.0.0.0 par défaut.
 - NODE_ENV=production en production pour activer le cookie Secure et HSTS.
@@ -95,7 +95,7 @@ Exemple de structure uniquement, avec valeurs fictives :
 ]
 ~~~
 
-Chaque mot de passe doit comporter au moins 14 caractères. Générer ADMIN_SESSION_SECRET avec un générateur cryptographiquement sûr, par exemple :
+Chaque mot de passe doit comporter au moins 14 caractères. Une fois la migration 0036 appliquée et un propriétaire actif enregistré, les comptes se gèrent dans le panneau sans conserver leurs mots de passe dans les variables d’environnement. Générer ADMIN_SESSION_SECRET avec un générateur cryptographiquement sûr, par exemple :
 
 ~~~bash
 openssl rand -base64 48
