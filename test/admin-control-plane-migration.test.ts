@@ -34,3 +34,34 @@ test("les institutions d'Umbrelune ne peuvent pas être publiques", () => {
   assert.match(migration, /enforce_institution_secret_visibility/);
   assert.match(migration, /Une institution d''Umbrelune ne peut pas être publique/);
 });
+
+test("la migration SQL est syntaxiquement équilibrée et se termine au COMMIT", () => {
+  let depth = 0;
+  let state: "normal" | "single" | "double" | "line" | "block" = "normal";
+  for (let i = 0; i < migration.length; i += 1) {
+    const char = migration[i];
+    const next = migration[i + 1];
+    if (state === "line") { if (char === "\\n") state = "normal"; continue; }
+    if (state === "block") { if (char === "*" && next === "/") { state = "normal"; i += 1; } continue; }
+    if (state === "single") { if (char === "'" && next === "'") { i += 1; continue; } if (char === "'") state = "normal"; continue; }
+    if (state === "double") { if (char === '"' && next === '"') { i += 1; continue; } if (char === '"') state = "normal"; continue; }
+    if (char === "-" && next === "-") { state = "line"; i += 1; continue; }
+    if (char === "/" && next === "*") { state = "block"; i += 1; continue; }
+    if (char === "'") { state = "single"; continue; }
+    if (char === '"') { state = "double"; continue; }
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    assert.ok(depth >= 0, "parenthèse fermante sans ouverture");
+  }
+  assert.equal(depth, 0, "parenthèses non équilibrées");
+  assert.notEqual(state, "single");
+  assert.notEqual(state, "double");
+  assert.notEqual(state, "block");
+  assert.match(migration, /COMMIT;\\s*$/);
+  assert.doesNotMatch(migration, /\\),\\s*display_name/);
+});
+
+test("le journal d'audit est protégé contre la modification et la suppression", () => {
+  assert.match(migration, /CREATE FUNCTION prevent_admin_audit_mutation/);
+  assert.match(migration, /BEFORE UPDATE OR DELETE ON admin_audit_log/);
+});
