@@ -276,6 +276,7 @@ async function upsertSetting(body: Record<string, unknown>, actor: string, req: 
   if (!persistentAdminStore) throw new Error("Appliquez la migration 0036 pour activer les paramètres persistants.");
   const setting = validateSetting(body);
   const before = await pool.query("SELECT * FROM admin_settings WHERE namespace=$1 AND setting_key=$2", [setting.namespace, setting.key]);
+  if(before.rowCount && body.expectedRevision!==undefined && before.rows[0].revision!==Number(body.expectedRevision))throw new Error("Ce paramètre a changé : rechargez-le avant de le modifier.");
   const result = await pool.query(
     "INSERT INTO admin_settings(namespace,setting_key,value,description,updated_by) VALUES($1,$2,$3::jsonb,$4,$5) ON CONFLICT(namespace,setting_key) DO UPDATE SET value=EXCLUDED.value,description=EXCLUDED.description,revision=admin_settings.revision+1,updated_by=EXCLUDED.updated_by,updated_at=NOW() RETURNING namespace,setting_key,value,description,revision,updated_by,updated_at",
     [setting.namespace, setting.key, JSON.stringify(setting.value), setting.description, actor]
@@ -326,18 +327,23 @@ async function updateLaw(id: string, body: Record<string, unknown>, actor: strin
   const law = validateLaw(body);
   const before = await pool.query("SELECT * FROM world_laws WHERE id=$1",[id]);
   if (!before.rowCount) throw new Error("Loi introuvable.");
+  const expectedRevision=Number(body.expectedRevision);
+  if(before.rows[0].revision!==expectedRevision)throw new Error("Cette loi a changé : rechargez-la avant de la modifier.");
   const result = await pool.query(
-    "UPDATE world_laws SET law_key=$2,title=$3,scope=$4,country_id=$5,administrative_area_id=$6,status=$7,summary=$8,content=$9,sanctions=$10::jsonb,effective_at=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 RETURNING *",
-    [id,law.lawKey,law.title,law.scope,law.countryId,law.areaId,law.status,law.summary,law.content,JSON.stringify(law.sanctions),law.effectiveAt,actor]
+    "UPDATE world_laws SET law_key=$2,title=$3,scope=$4,country_id=$5,administrative_area_id=$6,status=$7,summary=$8,content=$9,sanctions=$10::jsonb,effective_at=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 AND revision=$13 RETURNING *",
+    [id,law.lawKey,law.title,law.scope,law.countryId,law.areaId,law.status,law.summary,law.content,JSON.stringify(law.sanctions),law.effectiveAt,actor,expectedRevision]
   );
+  if(!result.rowCount)throw new Error("Cette loi a changé : rechargez-la avant de la modifier.");
   await audit(actor,"update","law",id,before.rows[0],result.rows[0],req);
   return result.rows[0];
 }
-async function changeLawStatus(id: string, status: string, actor: string, req: IncomingMessage): Promise<void> {
+async function changeLawStatus(id: string, status: string, expectedRevision:number, actor: string, req: IncomingMessage): Promise<void> {
   if (!["draft","published","archived"].includes(status)) throw new Error("Statut invalide.");
   const before = await pool.query("SELECT * FROM world_laws WHERE id=$1",[id]);
   if (!before.rowCount) throw new Error("Loi introuvable.");
-  const result = await pool.query("UPDATE world_laws SET status=$2,revision=revision+1,updated_by=$3,updated_at=NOW() WHERE id=$1 RETURNING *",[id,status,actor]);
+  if(before.rows[0].revision!==expectedRevision)throw new Error("Cette loi a changé : rechargez-la avant de modifier son statut.");
+  const result = await pool.query("UPDATE world_laws SET status=$2,revision=revision+1,updated_by=$3,updated_at=NOW() WHERE id=$1 AND revision=$4 RETURNING *",[id,status,actor,expectedRevision]);
+  if(!result.rowCount)throw new Error("Cette loi a changé : rechargez-la avant de modifier son statut.");
   await audit(actor,"status_change","law",id,before.rows[0],result.rows[0],req);
 }
 async function getAudit(): Promise<Array<Record<string, unknown>>> {
@@ -457,7 +463,9 @@ async function saveInstitution(id:string|null,body:Record<string,unknown>,actor:
   const v=validateInstitution(body);
   if(id){
     const before=await pool.query("SELECT * FROM world_institutions WHERE id=$1",[id]);if(!before.rowCount)throw new Error("Institution introuvable.");
-    const result=await pool.query("UPDATE world_institutions SET institution_key=$2,display_name=$3,institution_type=$4,jurisdiction=$5,country_id=$6,administrative_area_id=$7,visibility=$8,editorial_status=$9,authority_scope=$10,description=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 RETURNING *",[id,v.key,v.name,v.type,v.jurisdiction,v.countryId,v.areaId,v.visibility,v.status,v.authorityScope,v.description,actor]);
+    const expectedRevision=Number(body.expectedRevision);if(before.rows[0].revision!==expectedRevision)throw new Error("Cette institution a changé : rechargez-la avant de la modifier.");
+    const result=await pool.query("UPDATE world_institutions SET institution_key=$2,display_name=$3,institution_type=$4,jurisdiction=$5,country_id=$6,administrative_area_id=$7,visibility=$8,editorial_status=$9,authority_scope=$10,description=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 AND revision=$13 RETURNING *",[id,v.key,v.name,v.type,v.jurisdiction,v.countryId,v.areaId,v.visibility,v.status,v.authorityScope,v.description,actor,expectedRevision]);
+    if(!result.rowCount)throw new Error("Cette institution a changé : rechargez-la avant de la modifier.");
     await audit(actor,"update","institution",id,before.rows[0],result.rows[0],req);return result.rows[0];
   }
   const result=await pool.query("INSERT INTO world_institutions(institution_key,display_name,institution_type,jurisdiction,country_id,administrative_area_id,visibility,editorial_status,authority_scope,description,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *",[v.key,v.name,v.type,v.jurisdiction,v.countryId,v.areaId,v.visibility,v.status,v.authorityScope,v.description,actor]);
@@ -613,7 +621,7 @@ const server = createServer(async (req,res)=>{
     const lawStatusMatch=url.pathname.match(/^\/api\/laws\/([0-9a-f-]+)\/status$/i);
     if (lawStatusMatch && method === "PATCH") {
       const actor=requireMutation(req,res); if(!actor)return;
-      const body=await readJson(req); await changeLawStatus(lawStatusMatch[1],String(body.status??""),actor.username,req); sendJson(res,200,{updated:true}); return;
+      const body=await readJson(req); await changeLawStatus(lawStatusMatch[1],String(body.status??""),Number(body.expectedRevision),actor.username,req); sendJson(res,200,{updated:true}); return;
     }
     if (method === "GET" && url.pathname === "/api/settings") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{settings:await getSettings(),available:persistentAdminStore}); return; }
     if (method === "POST" && url.pathname === "/api/settings") {
