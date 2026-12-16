@@ -385,11 +385,15 @@ async function updateCountry(id:string,body:Record<string,unknown>,actor:Session
   if(!before.rowCount)throw new Error("Pays introuvable.");
   const current=before.rows[0];
   if(current.is_secret && actor.role!=="owner")throw new Error("Seul le propriétaire peut modifier un pays secret.");
-  const displayName=body.displayName===undefined?current.display_name:String(body.displayName).trim();
-  const capitalName=body.capitalName===undefined?current.capital_name:String(body.capitalName).trim();
+  const rawDisplay=body.displayName===undefined?current.display_name:String(body.displayName).trim();
+  const rawCapital=body.capitalName===undefined?current.capital_name:String(body.capitalName).trim();
+  const displayName=current.is_secret&&!rawDisplay?null:rawDisplay;
+  const capitalName=current.is_secret&&!rawCapital?null:rawCapital;
   const origin=body.isOriginAvailable===undefined?current.is_origin_available:body.isOriginAvailable;
   if(typeof origin!=="boolean")throw new Error("Disponibilité d'origine invalide.");
   if(!current.is_secret && (!displayName || displayName.length>100 || !capitalName || capitalName.length>100))throw new Error("Le nom et la capitale doivent contenir de 1 à 100 caractères.");
+  if(current.is_secret && ((displayName===null)!==(capitalName===null) || (displayName!==null&&(displayName.length<2||displayName.length>100||capitalName.length<2||capitalName.length>100))))throw new Error("Pour révéler un pays secret, renseignez un nom et une capitale valides.");
+  if(current.is_secret && origin)throw new Error("Un pays secret ne peut pas être choisi comme pays d'origine.");
   if(current.is_secret && (displayName!==current.display_name || capitalName!==current.capital_name) && actor.role!=="owner")throw new Error("Modification interdite.");
   const result=await pool.query("UPDATE countries SET display_name=$2,capital_name=$3,is_origin_available=$4 WHERE id=$1 RETURNING id,slug,continent_name,display_name,capital_name,is_secret,is_origin_available",[id,displayName,capitalName,origin]);
   const after=result.rows[0];
