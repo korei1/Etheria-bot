@@ -162,6 +162,7 @@ LANGUAGE plpgsql
 AS $admin_audit_immutable$
 BEGIN
   RAISE EXCEPTION 'Le journal d''audit est immuable';
+  RETURN OLD;
 END;
 $admin_audit_immutable$;
 
