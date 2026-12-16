@@ -6,28 +6,34 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import { Pool } from "pg";
 
 type Role = "owner" | "developer";
-interface AdminUser { username: string; role: Role; passwordHash: Buffer; salt: Buffer; }
+interface AdminUser { username: string; role: Role; passwordHash: string; }
 interface Session { username: string; role: Role; csrfToken: string; expiresAt: number; }
 interface LoginAttempt { count: number; resetAt: number; }
-
 const SESSION_COOKIE = "etheria_admin_session";
 const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 8;
-const MAX_BODY_BYTES = 10_000;
+const MAX_BODY_BYTES = 30_000;
 const PORT = Number(process.env.ADMIN_PORT ?? process.env.PORT ?? 3001);
 const HOST = process.env.ADMIN_HOST ?? "0.0.0.0";
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
 const PUBLIC_DIR = resolve(process.cwd(), "admin", "public");
-const TABLES = ["accounts","account_identities","player_profiles","characters","companion_instances","companions","countries","regions","world_regions","territories","settlements","world_events","npc_instances","currency_transactions","wallets"] as const;
+const BOOTSTRAP_USERS = loadBootstrapUsers();
+const sessionSecret = process.env.ADMIN_SESSION_SECRET ?? "";
+if (sessionSecret.length < 32) throw new Error("ADMIN_SESSION_SECRET doit contenir au moins 32 caractères aléatoires.");
+if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL est obligatoire pour le panneau d'administration.");
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 8_000, application_name: "etheria-admin" });
+const sessions = new Map<string, Session>();
+const loginAttempts = new Map<string, LoginAttempt>();
+let persistentAdminStore = false;
 
-function loadUsers(): AdminUser[] {
+function loadBootstrapUsers(): AdminUser[] {
   const raw = process.env.ADMIN_USERS_JSON;
   if (!raw) throw new Error("ADMIN_USERS_JSON est obligatoire pour activer le panneau.");
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new Error("ADMIN_USERS_JSON doit contenir un tableau JSON valide."); }
   if (!Array.isArray(parsed) || parsed.length === 0) throw new Error("ADMIN_USERS_JSON doit contenir au moins un compte.");
-  const users: AdminUser[] = parsed.map((entry: unknown) => {
+  const users = parsed.map((entry: unknown): AdminUser => {
     if (!entry || typeof entry !== "object") throw new Error("Configuration de compte administrateur invalide.");
     const item = entry as Record<string, unknown>;
     const username = typeof item.username === "string" ? item.username.trim().toLowerCase() : "";
@@ -36,22 +42,34 @@ function loadUsers(): AdminUser[] {
     if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new Error("Un nom d'utilisateur administrateur est invalide.");
     if (role !== "owner" && role !== "developer") throw new Error("Le rôle doit être owner ou developer.");
     if (typeof password !== "string" || password.length < 14) throw new Error("Chaque mot de passe administrateur doit contenir au moins 14 caractères.");
-    const salt = randomBytes(16);
-    return { username, role, salt, passwordHash: scryptSync(password, salt, 64) };
+    return { username, role, passwordHash: hashPassword(password) };
   });
   if (new Set(users.map((user) => user.username)).size !== users.length) throw new Error("Les noms d'utilisateur administrateur doivent être uniques.");
   if (!users.some((user) => user.role === "owner")) throw new Error("Au moins un compte propriétaire est obligatoire.");
   return users;
 }
-
-const users = loadUsers();
-const sessionSecret = process.env.ADMIN_SESSION_SECRET ?? "";
-if (sessionSecret.length < 32) throw new Error("ADMIN_SESSION_SECRET doit contenir au moins 32 caractères aléatoires.");
-if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL est obligatoire pour le panneau d'administration.");
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 8_000, application_name: "etheria-admin" });
-const sessions = new Map<string, Session>();
-const loginAttempts = new Map<string, LoginAttempt>();
-
+function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  return salt.toString("hex") + ":" + scryptSync(password, salt, 64).toString("hex");
+}
+function verifyPassword(password: string, encoded: string): boolean {
+  const [saltHex, hashHex] = encoded.split(":");
+  if (!saltHex || !hashHex || !/^[a-f0-9]{32}$/.test(saltHex) || !/^[a-f0-9]{128}$/.test(hashHex)) return false;
+  const expected = Buffer.from(hashHex, "hex");
+  const actual = scryptSync(password, Buffer.from(saltHex, "hex"), 64);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+async function initializeAdminStore(): Promise<void> {
+  const check = await pool.query<{ exists: boolean }>("SELECT to_regclass('public.admin_users') IS NOT NULL AS exists");
+  persistentAdminStore = check.rows[0]?.exists === true;
+  if (!persistentAdminStore) return;
+  for (const user of BOOTSTRAP_USERS) {
+    await pool.query(
+      "INSERT INTO admin_users (username, role, password_hash, created_by) VALUES ($1, $2, $3, 'bootstrap') ON CONFLICT (username) DO NOTHING",
+      [user.username, user.role, user.passwordHash]
+    );
+  }
+}
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   res.end(JSON.stringify(payload));
@@ -77,9 +95,8 @@ function getSession(req: IncomingMessage): { token: string; session: Session } |
   const [token, signature] = signed.split(".");
   if (!token || !signature) return undefined;
   const expected = createHmac("sha256", sessionSecret).update(token).digest("base64url");
-  const suppliedBytes = Buffer.from(signature);
-  const expectedBytes = Buffer.from(expected);
-  if (suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes, expectedBytes)) return undefined;
+  const supplied = Buffer.from(signature), expectedBytes = Buffer.from(expected);
+  if (supplied.length !== expectedBytes.length || !timingSafeEqual(supplied, expectedBytes)) return undefined;
   const session = sessions.get(token);
   if (!session) return undefined;
   if (session.expiresAt <= Date.now()) { sessions.delete(token); return undefined; }
@@ -96,8 +113,23 @@ function requireOwner(req: IncomingMessage, res: ServerResponse): Session | unde
   if (session.role !== "owner") { sendJson(res, 403, { error: "Cette section est réservée au propriétaire d'Etheria." }); return undefined; }
   return session;
 }
-function verifyPassword(password: string, user: AdminUser): boolean {
-  return timingSafeEqual(scryptSync(password, user.salt, 64), user.passwordHash);
+function isSameOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+}
+function requireMutation(req: IncomingMessage, res: ServerResponse): Session | undefined {
+  if (!isSameOrigin(req)) { sendJson(res, 403, { error: "Origine de requête refusée." }); return undefined; }
+  const session = requireSession(req, res);
+  if (!session) return undefined;
+  if (req.headers["x-csrf-token"] !== session.csrfToken) { sendJson(res, 403, { error: "Jeton de sécurité invalide." }); return undefined; }
+  return session;
+}
+function setSessionCookie(res: ServerResponse, token: string): void {
+  res.setHeader("Set-Cookie", SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800" + (IS_PRODUCTION ? "; Secure" : ""));
+}
+function clearSessionCookie(res: ServerResponse): void {
+  res.setHeader("Set-Cookie", SESSION_COOKIE + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0" + (IS_PRODUCTION ? "; Secure" : ""));
 }
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   let body = "";
@@ -109,17 +141,6 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Format JSON invalide.");
   return parsed as Record<string, unknown>;
 }
-function isSameOrigin(req: IncomingMessage): boolean {
-  const origin = req.headers.origin;
-  if (!origin) return true;
-  try { return new URL(origin).host === req.headers.host; } catch { return false; }
-}
-function setSessionCookie(res: ServerResponse, token: string): void {
-  res.setHeader("Set-Cookie", SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800" + (IS_PRODUCTION ? "; Secure" : ""));
-}
-function clearSessionCookie(res: ServerResponse): void {
-  res.setHeader("Set-Cookie", SESSION_COOKIE + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0" + (IS_PRODUCTION ? "; Secure" : ""));
-}
 function checkLoginLimit(ip: string): boolean {
   const now = Date.now(), attempt = loginAttempts.get(ip);
   if (!attempt || attempt.resetAt <= now) { loginAttempts.set(ip, { count: 0, resetAt: now + LOGIN_WINDOW_MS }); return true; }
@@ -130,45 +151,228 @@ function recordFailedLogin(ip: string): void {
   if (attempt) attempt.count += 1;
   else loginAttempts.set(ip, { count: 1, resetAt: Date.now() + LOGIN_WINDOW_MS });
 }
-async function getTableCounts(): Promise<Array<{ name: string; exists: boolean; rows: number | null }>> {
-  const result: Array<{ name: string; exists: boolean; rows: number | null }> = [];
-  for (const name of TABLES) {
-    const check = await pool.query<{ exists: boolean }>("SELECT to_regclass($1) IS NOT NULL AS exists", ["public." + name]);
-    const exists = check.rows[0]?.exists ?? false;
-    let rows: number | null = null;
-    if (exists) {
-      const count = await pool.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM public."' + name + '"');
-      rows = Number(count.rows[0]?.count ?? 0);
-    }
-    result.push({ name, exists, rows });
+function requestIp(req: IncomingMessage): string | null { return req.socket.remoteAddress ?? null; }
+async function audit(actor: string, action: string, type: string, id: string | null, before: unknown, after: unknown, req: IncomingMessage): Promise<void> {
+  if (!persistentAdminStore) return;
+  await pool.query(
+    "INSERT INTO admin_audit_log (actor_username, action, resource_type, resource_id, before_data, after_data, request_ip) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)",
+    [actor, action, type, id, before === null ? null : JSON.stringify(before), after === null ? null : JSON.stringify(after), requestIp(req)]
+  );
+}
+async function tableExists(name: string): Promise<boolean> {
+  const result = await pool.query<{ exists: boolean }>("SELECT to_regclass($1) IS NOT NULL AS exists", ["public." + name]);
+  return result.rows[0]?.exists === true;
+}
+async function getTableCounts(): Promise<Array<{ name: string; rows: number }>> {
+  const result = await pool.query<{ table_name: string }>(
+    "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name"
+  );
+  const counts: Array<{ name: string; rows: number }> = [];
+  for (const row of result.rows) {
+    const name = row.table_name;
+    const count = await pool.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM public."' + name.replace(/"/g, '""') + '"');
+    counts.push({ name, rows: Number(count.rows[0]?.count ?? 0) });
   }
-  return result;
+  return counts;
 }
 async function getOverview(): Promise<Record<string, unknown>> {
   const started = Date.now();
   await pool.query("SELECT 1");
   const tables = await getTableCounts();
   const count = (name: string): number | null => tables.find((table) => table.name === name)?.rows ?? null;
-  return { service: "online", database: "connected", databaseLatencyMs: Date.now() - started, checkedAt: new Date().toISOString(),
+  const metric = (label: string, value: number | null, icon: string) => ({ label, value, icon });
+  return {
+    service: "online", database: "connected", databaseLatencyMs: Date.now() - started,
+    checkedAt: new Date().toISOString(), tables,
     metrics: [
-      { label: "Comptes", value: count("accounts"), icon: "users" },
-      { label: "Personnages", value: count("characters"), icon: "user-round" },
-      { label: "Compagnons", value: count("companion_instances") ?? count("companions"), icon: "paw-print" },
-      { label: "Transactions", value: count("currency_transactions"), icon: "coins" }
-    ], tables };
+      metric("Comptes joueurs", count("accounts"), "users"),
+      metric("Personnages actifs", await tableExists("characters") ? await scalarCount("SELECT COUNT(*) FROM characters WHERE status='active'") : null, "user-round"),
+      metric("Compagnons", count("companion_instances"), "paw-print"),
+      metric("Transactions", count("currency_transactions"), "coins")
+    ]
+  };
+}
+async function scalarCount(sql: string): Promise<number> {
+  const result = await pool.query<{ count: string }>(sql);
+  return Number(result.rows[0]?.count ?? 0);
 }
 async function getPlayers(): Promise<Array<Record<string, unknown>>> {
-  const available = await pool.query<{ accounts: boolean; profiles: boolean }>("SELECT to_regclass('public.accounts') IS NOT NULL AS accounts, to_regclass('public.player_profiles') IS NOT NULL AS profiles");
-  if (!available.rows[0]?.accounts) return [];
-  const query = available.rows[0].profiles
-    ? "SELECT a.id::text, p.display_name, a.status, a.created_at, a.last_seen_at FROM accounts a LEFT JOIN player_profiles p ON p.account_id = a.id ORDER BY a.created_at DESC LIMIT 50"
-    : "SELECT a.id::text, NULL::text AS display_name, a.status, a.created_at, a.last_seen_at FROM accounts a ORDER BY a.created_at DESC LIMIT 50";
+  if (!(await tableExists("accounts"))) return [];
+  const profiles = await tableExists("player_profiles");
+  const query = profiles
+    ? "SELECT a.id::text, p.display_name, a.status, a.created_at, a.last_seen_at FROM accounts a LEFT JOIN player_profiles p ON p.account_id=a.id ORDER BY a.created_at DESC LIMIT 100"
+    : "SELECT a.id::text, NULL::text AS display_name, a.status, a.created_at, a.last_seen_at FROM accounts a ORDER BY a.created_at DESC LIMIT 100";
   const result = await pool.query(query);
-  return result.rows.map((row: Record<string, unknown>) => ({ id: String(row.id).slice(0, 8), displayName: row.display_name ?? "Profil non créé", status: row.status, createdAt: row.created_at, lastSeenAt: row.last_seen_at }));
+  return result.rows.map((row: Record<string, unknown>) => ({
+    id: String(row.id), displayName: row.display_name ?? "Profil non créé",
+    status: row.status, createdAt: row.created_at, lastSeenAt: row.last_seen_at
+  }));
 }
 async function getSchema(): Promise<Array<Record<string, unknown>>> {
-  const result = await pool.query("SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position");
+  const result = await pool.query("SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position");
   return result.rows;
+}
+async function getDiagnostics(): Promise<Record<string, unknown>> {
+  const expected = ["accounts","account_identities","player_profiles","currencies","wallets","currency_transactions","characters","companion_instances","world_continents","countries","world_administrative_areas","world_settlements","admin_users","admin_settings","world_laws","admin_audit_log"];
+  const present: string[] = [], missing: string[] = [];
+  for (const table of expected) (await tableExists(table) ? present : missing).push(table);
+  const migration = await pool.query<{ exists: boolean }>("SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists");
+  const checks: Array<{ name: string; status: string; detail: string }> = [
+    { name: "Connexion PostgreSQL", status: "ok", detail: "La base répond à SELECT 1." },
+    { name: "Schéma de contrôle", status: persistentAdminStore ? "ok" : "missing", detail: persistentAdminStore ? "Comptes, paramètres et journal persistants disponibles." : "Migration 0036 non appliquée : comptes et configuration restent en mode bootstrap." },
+    { name: "Registre des migrations", status: migration.rows[0]?.exists ? "ok" : "missing", detail: migration.rows[0]?.exists ? "Registre détecté." : "Aucun registre schema_migrations détecté." },
+    { name: "Tables attendues", status: missing.length === 0 ? "ok" : "warning", detail: present.length + " présentes, " + missing.length + " absentes : " + missing.join(", ") }
+  ];
+  return { checkedAt: new Date().toISOString(), checks, presentTables: present, missingTables: missing, note: "Diagnostic en lecture seule. Aucune migration, correction ou sauvegarde n'est lancée depuis cette page." };
+}
+async function getLaws(): Promise<Array<Record<string, unknown>>> {
+  if (!(await tableExists("world_laws"))) return [];
+  const result = await pool.query(
+    "SELECT l.id,l.law_key,l.title,l.scope,l.status,l.summary,l.content,l.sanctions,l.effective_at,l.revision,l.created_at,l.updated_at,c.display_name AS country_name,a.display_name AS area_name FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id ORDER BY l.updated_at DESC"
+  );
+  return result.rows;
+}
+async function getLawMeta(): Promise<Record<string, unknown>> {
+  const countries = await tableExists("countries") ? (await pool.query("SELECT id,display_name,continent_name,is_secret FROM countries ORDER BY continent_name,display_name")).rows : [];
+  const areas = await tableExists("world_administrative_areas") ? (await pool.query("SELECT id,display_name,country_id,area_type FROM world_administrative_areas WHERE editorial_status <> 'retired' ORDER BY display_name")).rows : [];
+  return { countries, areas, available: await tableExists("world_laws") };
+}
+function validateSetting(body: Record<string, unknown>): { namespace: string; key: string; value: unknown; description: string | null } {
+  const namespace = typeof body.namespace === "string" ? body.namespace.trim().toLowerCase() : "";
+  const key = typeof body.key === "string" ? body.key.trim().toLowerCase() : "";
+  if (!/^[a-z][a-z0-9_-]{1,39}$/.test(namespace) || !/^[a-z][a-z0-9_.-]{1,79}$/.test(key)) throw new Error("Espace ou clé de configuration invalide.");
+  if (!("value" in body)) throw new Error("Une valeur JSON est obligatoire.");
+  const encoded = JSON.stringify(body.value);
+  if (encoded === undefined || encoded.length > 20_000) throw new Error("La valeur JSON est invalide ou trop volumineuse.");
+  const description = typeof body.description === "string" ? body.description.trim().slice(0, 300) : null;
+  return { namespace, key, value: body.value, description };
+}
+async function getSettings(): Promise<Array<Record<string, unknown>>> {
+  if (!(await tableExists("admin_settings"))) return [];
+  const result = await pool.query("SELECT namespace,setting_key,value,description,revision,updated_by,updated_at FROM admin_settings ORDER BY namespace,setting_key");
+  return result.rows;
+}
+async function upsertSetting(body: Record<string, unknown>, actor: string, req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!persistentAdminStore) throw new Error("Appliquez la migration 0036 pour activer les paramètres persistants.");
+  const setting = validateSetting(body);
+  const before = await pool.query("SELECT * FROM admin_settings WHERE namespace=$1 AND setting_key=$2", [setting.namespace, setting.key]);
+  const result = await pool.query(
+    "INSERT INTO admin_settings(namespace,setting_key,value,description,updated_by) VALUES($1,$2,$3::jsonb,$4,$5) ON CONFLICT(namespace,setting_key) DO UPDATE SET value=EXCLUDED.value,description=EXCLUDED.description,revision=admin_settings.revision+1,updated_by=EXCLUDED.updated_by,updated_at=NOW() RETURNING namespace,setting_key,value,description,revision,updated_by,updated_at",
+    [setting.namespace, setting.key, JSON.stringify(setting.value), setting.description, actor]
+  );
+  await audit(actor, before.rowCount ? "update" : "create", "setting", setting.namespace + "." + setting.key, before.rows[0] ?? null, result.rows[0], req);
+  return result.rows[0];
+}
+function validateLaw(body: Record<string, unknown>): Record<string, unknown> {
+  const lawKey = typeof body.lawKey === "string" ? body.lawKey.trim().toLowerCase() : "";
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const scope = body.scope;
+  const status = body.status ?? "draft";
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  const summary = typeof body.summary === "string" ? body.summary.trim() : "";
+  if (!/^[a-z][a-z0-9_-]{1,79}$/.test(lawKey)) throw new Error("Identifiant de loi invalide.");
+  if (title.length < 3 || title.length > 160) throw new Error("Le titre doit contenir de 3 à 160 caractères.");
+  if (!["international","national","local"].includes(String(scope))) throw new Error("Portée juridique invalide.");
+  if (!["draft","published","archived"].includes(String(status))) throw new Error("Statut de loi invalide.");
+  if (!content || content.length > 20_000) throw new Error("Le texte doit contenir de 1 à 20 000 caractères.");
+  if (summary.length > 500) throw new Error("Le résumé ne peut pas dépasser 500 caractères.");
+  const countryId = typeof body.countryId === "string" && body.countryId ? body.countryId : null;
+  const areaId = typeof body.areaId === "string" && body.areaId ? body.areaId : null;
+  if (scope === "international" && (countryId || areaId)) throw new Error("Une loi internationale ne peut pas être rattachée à un pays ou territoire.");
+  if (scope === "national" && (!countryId || areaId)) throw new Error("Une loi nationale doit être rattachée à un pays, sans territoire local.");
+  if (scope === "local" && (!countryId || !areaId)) throw new Error("Une loi locale doit être rattachée à un pays et un territoire.");
+  let sanctions: unknown = [];
+  if (Array.isArray(body.sanctions)) sanctions = body.sanctions;
+  else if (typeof body.sanctions === "string" && body.sanctions.trim()) {
+    try { sanctions = JSON.parse(body.sanctions); } catch { throw new Error("Les sanctions doivent être un tableau JSON valide."); }
+  }
+  if (!Array.isArray(sanctions) || JSON.stringify(sanctions).length > 8000) throw new Error("Les sanctions doivent être un tableau JSON de 8 Ko maximum.");
+  const effectiveAt = typeof body.effectiveAt === "string" && body.effectiveAt ? body.effectiveAt : null;
+  if (effectiveAt && Number.isNaN(Date.parse(effectiveAt))) throw new Error("Date d'entrée en vigueur invalide.");
+  return { lawKey, title, scope, status, content, summary, countryId, areaId, sanctions, effectiveAt };
+}
+async function createLaw(body: Record<string, unknown>, actor: string, req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!(await tableExists("world_laws"))) throw new Error("Appliquez la migration 0036 pour activer la gestion des lois.");
+  const law = validateLaw(body);
+  const result = await pool.query(
+    "INSERT INTO world_laws(law_key,title,scope,country_id,administrative_area_id,status,summary,content,sanctions,effective_at,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$11) RETURNING *",
+    [law.lawKey,law.title,law.scope,law.countryId,law.areaId,law.status,law.summary,law.content,JSON.stringify(law.sanctions),law.effectiveAt,actor]
+  );
+  await audit(actor,"create","law",String(result.rows[0].id),null,result.rows[0],req);
+  return result.rows[0];
+}
+async function updateLaw(id: string, body: Record<string, unknown>, actor: string, req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!(await tableExists("world_laws"))) throw new Error("Appliquez la migration 0036 pour activer la gestion des lois.");
+  const law = validateLaw(body);
+  const before = await pool.query("SELECT * FROM world_laws WHERE id=$1",[id]);
+  if (!before.rowCount) throw new Error("Loi introuvable.");
+  const result = await pool.query(
+    "UPDATE world_laws SET law_key=$2,title=$3,scope=$4,country_id=$5,administrative_area_id=$6,status=$7,summary=$8,content=$9,sanctions=$10::jsonb,effective_at=$11,revision=revision+1,updated_by=$12,updated_at=NOW() WHERE id=$1 RETURNING *",
+    [id,law.lawKey,law.title,law.scope,law.countryId,law.areaId,law.status,law.summary,law.content,JSON.stringify(law.sanctions),law.effectiveAt,actor]
+  );
+  await audit(actor,"update","law",id,before.rows[0],result.rows[0],req);
+  return result.rows[0];
+}
+async function changeLawStatus(id: string, status: string, actor: string, req: IncomingMessage): Promise<void> {
+  if (!["draft","published","archived"].includes(status)) throw new Error("Statut invalide.");
+  const before = await pool.query("SELECT * FROM world_laws WHERE id=$1",[id]);
+  if (!before.rowCount) throw new Error("Loi introuvable.");
+  const result = await pool.query("UPDATE world_laws SET status=$2,revision=revision+1,updated_by=$3,updated_at=NOW() WHERE id=$1 RETURNING *",[id,status,actor]);
+  await audit(actor,"status_change","law",id,before.rows[0],result.rows[0],req);
+}
+async function getAudit(): Promise<Array<Record<string, unknown>>> {
+  if (!(await tableExists("admin_audit_log"))) return [];
+  const result = await pool.query("SELECT id,actor_username,action,resource_type,resource_id,before_data,after_data,request_ip,created_at FROM admin_audit_log ORDER BY created_at DESC LIMIT 200");
+  return result.rows;
+}
+async function listAdminUsers(): Promise<Array<Record<string, unknown>>> {
+  if (!persistentAdminStore) return BOOTSTRAP_USERS.map(u=>({username:u.username,role:u.role,is_active:true,source:"environment"}));
+  const result = await pool.query("SELECT id,username,role,is_active,created_at,last_login_at FROM admin_users ORDER BY created_at");
+  return result.rows;
+}
+async function createAdminUser(body: Record<string, unknown>, actor: string, req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!persistentAdminStore) throw new Error("Appliquez la migration 0036 pour gérer les comptes depuis le panneau.");
+  const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  const role = body.role;
+  if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new Error("Identifiant invalide (3 à 32 caractères).");
+  if (password.length < 14 || password.length > 200) throw new Error("Le mot de passe doit contenir au moins 14 caractères.");
+  if (role !== "owner" && role !== "developer") throw new Error("Rôle invalide.");
+  const result = await pool.query("INSERT INTO admin_users(username,role,password_hash,created_by) VALUES($1,$2,$3,$4) RETURNING id,username,role,is_active,created_at",[username,role,hashPassword(password),actor]);
+  await audit(actor,"create","admin_user",String(result.rows[0].id),null,{...result.rows[0],password_hash:"[masqué]"},req);
+  return result.rows[0];
+}
+async function updateAdminUser(id: string, body: Record<string, unknown>, actor: string, req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!persistentAdminStore) throw new Error("Appliquez la migration 0036 pour gérer les comptes depuis le panneau.");
+  const before = await pool.query("SELECT id,username,role,is_active FROM admin_users WHERE id=$1",[id]);
+  if (!before.rowCount) throw new Error("Compte administrateur introuvable.");
+  const current = before.rows[0];
+  const role = body.role === undefined ? current.role : body.role;
+  const active = body.isActive === undefined ? current.is_active : body.isActive;
+  if (role !== "owner" && role !== "developer") throw new Error("Rôle invalide.");
+  if (typeof active !== "boolean") throw new Error("État du compte invalide.");
+  if (current.username === actor && (!active || role !== "owner")) throw new Error("Vous ne pouvez pas désactiver ou rétrograder votre propre compte.");
+  if (current.role === "owner" && (role !== "owner" || !active)) {
+    const owners = await pool.query("SELECT COUNT(*)::int AS count FROM admin_users WHERE role='owner' AND is_active=TRUE AND id<>$1",[id]);
+    if (owners.rows[0].count < 1) throw new Error("Il doit rester au moins un propriétaire actif.");
+  }
+  const result = await pool.query("UPDATE admin_users SET role=$2,is_active=$3,updated_at=NOW() WHERE id=$1 RETURNING id,username,role,is_active,created_at,last_login_at",[id,role,active]);
+  if (!active || role !== current.role) {
+    for (const [token, session] of sessions) if (session.username === current.username) sessions.delete(token);
+  }
+  await audit(actor,"update","admin_user",id,current,result.rows[0],req);
+  return result.rows[0];
+}
+async function authenticate(username: string, password: string): Promise<{username:string;role:Role}|null> {
+  if (persistentAdminStore) {
+    const result = await pool.query<{username:string;role:Role;password_hash:string}>("SELECT username,role,password_hash FROM admin_users WHERE username=$1 AND is_active=TRUE",[username]);
+    const user = result.rows[0];
+    if (!user || !verifyPassword(password,user.password_hash)) return null;
+    await pool.query("UPDATE admin_users SET last_login_at=NOW() WHERE username=$1",[username]);
+    return {username:user.username,role:user.role};
+  }
+  const user = BOOTSTRAP_USERS.find(candidate=>candidate.username===username);
+  return user && verifyPassword(password,user.passwordHash) ? {username:user.username,role:user.role} : null;
 }
 async function serveStatic(pathname: string, res: ServerResponse): Promise<void> {
   const files: Record<string, { file: string; type: string }> = {
@@ -184,71 +388,93 @@ async function serveStatic(pathname: string, res: ServerResponse): Promise<void>
     res.end(content);
   } catch { res.writeHead(500); res.end("Interface indisponible."); }
 }
-
-const server = createServer(async (req, res) => {
+function handleError(error: unknown, res: ServerResponse): void {
+  const dbCode = typeof error === "object" && error !== null && "code" in error ? String((error as {code:unknown}).code) : "";
+  const message = error instanceof Error ? error.message : "Erreur interne.";
+  if (dbCode === "23505") { sendJson(res,409,{error:"Cette clé existe déjà."}); return; }
+  if (dbCode === "23503" || dbCode === "23514" || dbCode === "22P02") { sendJson(res,400,{error:"Les données ne respectent pas les contraintes de la base."}); return; }
+  if (message.includes("introuvable") || message.includes("Appliquez la migration") || message.includes("invalide") || message.includes("obligatoire") || message.includes("doit contenir") || message.includes("Vous ne pouvez pas") || message.includes("Il doit rester")) { sendJson(res,400,{error:message}); return; }
+  console.error("[ADMIN] Requête échouée :", message);
+  sendJson(res,500,{error:"Erreur interne du panneau d'administration."});
+}
+const server = createServer(async (req,res)=>{
   securityHeaders(res);
   const url = new URL(req.url ?? "/", "http://localhost");
   const method = req.method ?? "GET";
   try {
-    if (method === "GET" && !url.pathname.startsWith("/api/")) { await serveStatic(url.pathname, res); return; }
+    if (method === "GET" && !url.pathname.startsWith("/api/")) { await serveStatic(url.pathname,res); return; }
     if (method === "GET" && url.pathname === "/api/session") {
-      const current = getSession(req);
-      sendJson(res, 200, current ? { authenticated: true, username: current.session.username, role: current.session.role, csrfToken: current.session.csrfToken } : { authenticated: false });
+      const current=getSession(req);
+      sendJson(res,200,current?{authenticated:true,username:current.session.username,role:current.session.role,csrfToken:current.session.csrfToken}:{authenticated:false});
       return;
     }
     if (method === "POST" && url.pathname === "/api/login") {
-      if (!isSameOrigin(req)) { sendJson(res, 403, { error: "Origine de requête refusée." }); return; }
-      const ip = req.socket.remoteAddress ?? "unknown";
-      if (!checkLoginLimit(ip)) { sendJson(res, 429, { error: "Trop de tentatives. Réessayez dans quelques minutes." }); return; }
-      const body = await readJson(req);
-      const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
-      const password = typeof body.password === "string" ? body.password : "";
-      const user = users.find((candidate) => candidate.username === username);
-      if (!user || !verifyPassword(password, user)) { recordFailedLogin(ip); sendJson(res, 401, { error: "Identifiants incorrects." }); return; }
+      if (!isSameOrigin(req)) { sendJson(res,403,{error:"Origine de requête refusée."}); return; }
+      const ip=requestIp(req)??"unknown";
+      if (!checkLoginLimit(ip)) { sendJson(res,429,{error:"Trop de tentatives. Réessayez dans quelques minutes."}); return; }
+      const body=await readJson(req);
+      const username=typeof body.username==="string"?body.username.trim().toLowerCase():"";
+      const password=typeof body.password==="string"?body.password:"";
+      const user=await authenticate(username,password);
+      if (!user) { recordFailedLogin(ip); sendJson(res,401,{error:"Identifiants incorrects."}); return; }
       loginAttempts.delete(ip);
-      const token = randomBytes(32).toString("base64url");
-      const signedToken = token + "." + createHmac("sha256", sessionSecret).update(token).digest("base64url");
-      const session: Session = { username: user.username, role: user.role, csrfToken: randomBytes(32).toString("base64url"), expiresAt: Date.now() + SESSION_DURATION_MS };
-      sessions.set(token, session);
-      setSessionCookie(res, signedToken);
-      sendJson(res, 200, { authenticated: true, username: session.username, role: session.role, csrfToken: session.csrfToken });
-      return;
+      const token=randomBytes(32).toString("base64url");
+      const signed=token+"."+createHmac("sha256",sessionSecret).update(token).digest("base64url");
+      const session:Session={username:user.username,role:user.role,csrfToken:randomBytes(32).toString("base64url"),expiresAt:Date.now()+SESSION_DURATION_MS};
+      sessions.set(token,session); setSessionCookie(res,signed);
+      sendJson(res,200,{authenticated:true,username:session.username,role:session.role,csrfToken:session.csrfToken}); return;
     }
     if (method === "POST" && url.pathname === "/api/logout") {
-      if (!isSameOrigin(req)) { sendJson(res, 403, { error: "Origine de requête refusée." }); return; }
-      const current = getSession(req);
-      if (current && req.headers["x-csrf-token"] !== current.session.csrfToken) { sendJson(res, 403, { error: "Jeton de sécurité invalide." }); return; }
-      if (current) sessions.delete(current.token);
-      clearSessionCookie(res);
-      sendJson(res, 200, { authenticated: false });
-      return;
+      const current=requireMutation(req,res); if (!current) return;
+      const session=getSession(req); if(session)sessions.delete(session.token);
+      clearSessionCookie(res); sendJson(res,200,{authenticated:false}); return;
     }
-    if (url.pathname.startsWith("/api/") && !getSession(req)) { sendJson(res, 401, { error: "Authentification requise." }); return; }
-    if (method === "GET" && url.pathname === "/api/overview") {
-      const session = requireSession(req, res); if (!session) return;
-      sendJson(res, 200, { ...await getOverview(), role: session.role }); return;
+    if (url.pathname.startsWith("/api/") && !getSession(req)) { sendJson(res,401,{error:"Authentification requise."}); return; }
+    if (method === "GET" && url.pathname === "/api/overview") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getOverview()); return; }
+    if (method === "GET" && url.pathname === "/api/players") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{players:await getPlayers()}); return; }
+    if (method === "GET" && url.pathname === "/api/schema") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{columns:await getSchema()}); return; }
+    if (method === "GET" && url.pathname === "/api/diagnostics") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getDiagnostics()); return; }
+    if (method === "GET" && url.pathname === "/api/laws") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{laws:await getLaws()}); return; }
+    if (method === "GET" && url.pathname === "/api/laws/meta") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getLawMeta()); return; }
+    if (method === "POST" && url.pathname === "/api/laws") {
+      const actor=requireMutation(req,res); if(!actor)return;
+      const result=await createLaw(await readJson(req),actor.username,req); sendJson(res,201,{law:result}); return;
     }
-    if (method === "GET" && url.pathname === "/api/players") {
-      const session = requireSession(req, res); if (!session) return;
-      sendJson(res, 200, { players: await getPlayers() }); return;
+    const lawMatch=url.pathname.match(/^\/api\/laws\/([0-9a-f-]+)$/i);
+    if (lawMatch && method === "PUT") {
+      const actor=requireMutation(req,res); if(!actor)return;
+      const result=await updateLaw(lawMatch[1],await readJson(req),actor.username,req); sendJson(res,200,{law:result}); return;
     }
-    if (method === "GET" && url.pathname === "/api/schema") {
-      const session = requireSession(req, res); if (!session) return;
-      sendJson(res, 200, { columns: await getSchema() }); return;
+    const lawStatusMatch=url.pathname.match(/^\/api\/laws\/([0-9a-f-]+)\/status$/i);
+    if (lawStatusMatch && method === "PATCH") {
+      const actor=requireMutation(req,res); if(!actor)return;
+      const body=await readJson(req); await changeLawStatus(lawStatusMatch[1],String(body.status??""),actor.username,req); sendJson(res,200,{updated:true}); return;
     }
-    if (method === "GET" && url.pathname === "/api/owner/summary") {
-      const session = requireOwner(req, res); if (!session) return;
-      sendJson(res, 200, { owner: session.username, adminAccounts: users.map((user) => ({ username: user.username, role: user.role })), sessionExpiresAt: new Date(session.expiresAt).toISOString(), note: "Les secrets et mots de passe ne sont jamais renvoyés au navigateur." }); return;
+    if (method === "GET" && url.pathname === "/api/settings") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{settings:await getSettings(),available:persistentAdminStore}); return; }
+    if (method === "POST" && url.pathname === "/api/settings") {
+      const actor=requireMutation(req,res); if(!actor)return;
+      const setting=await upsertSetting(await readJson(req),actor.username,req); sendJson(res,200,{setting}); return;
     }
-    sendJson(res, 404, { error: "Route inconnue." });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erreur interne.";
-    console.error("[ADMIN] Requête échouée :", message);
-    if (!res.headersSent) sendJson(res, 500, { error: "Erreur interne du panneau d'administration." });
-    else res.end();
-  }
+    if (method === "GET" && url.pathname === "/api/audit") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{entries:await getAudit()}); return; }
+    if (method === "GET" && url.pathname === "/api/admin-users") {
+      requireOwner(req,res); if(res.headersSent)return; sendJson(res,200,{users:await listAdminUsers(),persistent:persistentAdminStore}); return;
+    }
+    if (method === "POST" && url.pathname === "/api/admin-users") {
+      const actor=requireMutation(req,res); if(!actor)return;
+      if(actor.role!=="owner"){sendJson(res,403,{error:"Accès propriétaire requis."});return;}
+      const user=await createAdminUser(await readJson(req),actor.username,req); sendJson(res,201,{user}); return;
+    }
+    const adminMatch=url.pathname.match(/^\/api\/admin-users\/([0-9a-f-]+)$/i);
+    if (adminMatch && method === "PATCH") {
+      const actor=requireMutation(req,res); if(!actor)return;
+      if(actor.role!=="owner"){sendJson(res,403,{error:"Accès propriétaire requis."});return;}
+      const user=await updateAdminUser(adminMatch[1],await readJson(req),actor.username,req); sendJson(res,200,{user}); return;
+    }
+    sendJson(res,404,{error:"Route inconnue."});
+  } catch(error) { handleError(error,res); }
 });
-server.listen(PORT, HOST, () => console.log("[ADMIN] Panneau Etheria actif sur " + HOST + ":" + PORT));
-async function shutdown(): Promise<void> { server.close(); await pool.end(); }
-process.once("SIGINT", () => void shutdown());
-process.once("SIGTERM", () => void shutdown());
+await initializeAdminStore();
+server.listen(PORT,HOST,()=>console.log("[ADMIN] Panneau Etheria actif sur "+HOST+":"+PORT));
+async function shutdown():Promise<void>{server.close();await pool.end();}
+process.once("SIGINT",()=>void shutdown());
+process.once("SIGTERM",()=>void shutdown());
