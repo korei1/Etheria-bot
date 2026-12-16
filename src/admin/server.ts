@@ -308,7 +308,7 @@ async function getLaws(includeSecret: boolean): Promise<Array<Record<string, unk
     "CASE WHEN $1::boolean=FALSE AND (c.is_secret=TRUE OR a.visibility='discovery_locked') THEN 'Territoire non communiqué' ELSE a.display_name END AS area_name " +
     "FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id " +
     "LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id " +
-    "WHERE ($1::boolean OR (COALESCE(c.is_secret,FALSE)=FALSE AND COALESCE(a.visibility,'public')='public')) " +
+    "WHERE ($1::boolean OR (COALESCE(c.is_secret,FALSE)=FALSE AND c.continent_key IS DISTINCT FROM 'umbrelune' AND COALESCE(a.visibility,'public')='public')) " +
     "ORDER BY l.updated_at DESC",
     [includeSecret]
   );
@@ -316,7 +316,7 @@ async function getLaws(includeSecret: boolean): Promise<Array<Record<string, unk
 }
 async function getLawMeta(includeSecret: boolean): Promise<Record<string, unknown>> {
   const countries = await tableExists("countries")
-    ? (await pool.query("SELECT id,display_name,continent_name,is_secret FROM countries WHERE ($1::boolean OR is_secret=FALSE) ORDER BY continent_name,display_name", [includeSecret])).rows
+    ? (await pool.query("SELECT id,display_name,continent_name,is_secret FROM countries WHERE ($1::boolean OR (is_secret=FALSE AND continent_key IS DISTINCT FROM 'umbrelune')) ORDER BY continent_name,display_name", [includeSecret])).rows
     : [];
   const areas = await tableExists("world_administrative_areas")
     ? (await pool.query(
@@ -434,7 +434,7 @@ async function getAudit(includeSecret:boolean): Promise<Array<Record<string, unk
   const hidden = new Map<string,Set<string>>();
   const addHidden = (type:string, ids:string[]) => hidden.set(type,new Set(ids));
   if(await tableExists("countries"))addHidden("country",(await pool.query("SELECT id::text FROM countries WHERE is_secret=TRUE")).rows.map(row=>String(row.id)));
-  if(await tableExists("world_laws"))addHidden("law",(await pool.query("SELECT l.id::text FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id WHERE c.is_secret=TRUE OR a.visibility='discovery_locked'")).rows.map(row=>String(row.id)));
+  if(await tableExists("world_laws"))addHidden("law",(await pool.query("SELECT l.id::text FROM world_laws l LEFT JOIN countries c ON c.id=l.country_id LEFT JOIN world_administrative_areas a ON a.id=l.administrative_area_id WHERE c.is_secret=TRUE OR c.continent_key='umbrelune' OR a.visibility='discovery_locked'")).rows.map(row=>String(row.id)));
   if(await tableExists("world_institutions"))addHidden("institution",(await pool.query("SELECT i.id::text FROM world_institutions i LEFT JOIN countries c ON c.id=i.country_id WHERE i.visibility<>'public' OR c.continent_key='umbrelune' OR c.is_secret=TRUE")).rows.map(row=>String(row.id)));
   if(await tableExists("companion_species_catalog")&&await tableExists("companion_regions"))addHidden("companion_species",(await pool.query("SELECT s.species_key FROM companion_species_catalog s JOIN companion_regions r ON r.region_key=s.region_key WHERE r.visibility<>'public'")).rows.map(row=>String(row.species_key)));
   return result.rows.filter(entry=>!hidden.get(String(entry.resource_type))?.has(String(entry.resource_id)));
@@ -602,9 +602,9 @@ async function isPublicCompanionRegion(regionKey:string):Promise<boolean>{
 }
 async function isPublicLawScope(countryId:unknown,areaId:unknown):Promise<boolean>{
   if(!countryId)return !areaId;
-  const result=await pool.query("SELECT c.is_secret,a.visibility FROM countries c LEFT JOIN world_administrative_areas a ON a.id=$2 WHERE c.id=$1",[countryId,areaId??null]);
+  const result=await pool.query("SELECT c.is_secret,c.continent_key,a.visibility FROM countries c LEFT JOIN world_administrative_areas a ON a.id=$2 WHERE c.id=$1",[countryId,areaId??null]);
   const row=result.rows[0];
-  return !!row&&!row.is_secret&&(!areaId||row.visibility==="public");
+  return !!row&&!row.is_secret&&row.continent_key!=="umbrelune"&&(!areaId||row.visibility==="public");
 }
 async function isPublicInstitutionScope(countryId:unknown,visibility:unknown):Promise<boolean>{
   if(visibility!=="public")return false;
