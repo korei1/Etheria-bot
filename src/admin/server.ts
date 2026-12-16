@@ -382,6 +382,16 @@ async function updateAdminUser(id: string, body: Record<string, unknown>, actor:
   await audit(actor,"update","admin_user",id,current,result.rows[0],req);
   return result.rows[0];
 }
+
+async function resetAdminPassword(id:string,password:string,actor:string,req:IncomingMessage):Promise<void>{
+  if(!persistentAdminStore)throw new Error("Appliquez la migration 0036 pour gérer les comptes depuis le panneau.");
+  if(password.length<14||password.length>200)throw new Error("Le mot de passe doit contenir au moins 14 caractères.");
+  const before=await pool.query("SELECT id,username,role,is_active FROM admin_users WHERE id=$1",[id]);if(!before.rowCount)throw new Error("Compte administrateur introuvable.");
+  await pool.query("UPDATE admin_users SET password_hash=$2,updated_at=NOW() WHERE id=$1",[id,hashPassword(password)]);
+  for(const [token,session] of sessions)if(session.username===before.rows[0].username)sessions.delete(token);
+  await audit(actor,"password_reset","admin_user",id,before.rows[0],{...before.rows[0],password_hash:"[masqué]"},req);
+}
+
 async function authenticate(username: string, password: string): Promise<{username:string;role:Role}|null> {
   if (persistentAdminStore) {
     const result = await pool.query<{username:string;role:Role;password_hash:string}>("SELECT username,role,password_hash FROM admin_users WHERE username=$1 AND is_active=TRUE",[username]);
@@ -615,6 +625,10 @@ const server = createServer(async (req,res)=>{
       if(actor.role!=="owner"){sendJson(res,403,{error:"Accès propriétaire requis."});return;}
       const user=await createAdminUser(await readJson(req),actor.username,req); sendJson(res,201,{user}); return;
     }
+
+    const adminPasswordMatch=url.pathname.match(/^\/api\/admin-users\/([0-9a-f-]+)\/reset-password$/i);
+    if(adminPasswordMatch&&method==="POST"){const actor=requireMutation(req,res);if(!actor)return;if(actor.role!=="owner"){sendJson(res,403,{error:"Accès propriétaire requis."});return;}const body=await readJson(req);await resetAdminPassword(adminPasswordMatch[1],typeof body.password==="string"?body.password:"",actor.username,req);sendJson(res,200,{reset:true});return;}
+
     const adminMatch=url.pathname.match(/^\/api\/admin-users\/([0-9a-f-]+)$/i);
     if (adminMatch && method === "PATCH") {
       const actor=requireMutation(req,res); if(!actor)return;
