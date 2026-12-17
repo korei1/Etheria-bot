@@ -873,8 +873,30 @@ const server = createServer(async (req,res)=>{
     sendJson(res,404,{error:"Route inconnue."});
   } catch(error) { handleError(error,res); }
 });
-await initializeAdminStore();
-server.listen(PORT,HOST,()=>console.log("[ADMIN] Panneau Etheria actif sur "+HOST+":"+PORT));
-async function shutdown():Promise<void>{server.close();await pool.end();}
-process.once("SIGINT",()=>void shutdown());
-process.once("SIGTERM",()=>void shutdown());
+let initialization: Promise<void> | undefined;
+async function ensureInitialized(): Promise<void> {
+  initialization ??= initializeAdminStore();
+  return initialization;
+}
+
+/**
+ * Vercel invokes this function per request. Keep the HTTP server unbound:
+ * server.listen() is only used by the standalone local admin process.
+ */
+export default async function adminHandler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    await ensureInitialized();
+    server.emit("request", req, res);
+  } catch (error) {
+    console.error("[ADMIN] Échec de l'initialisation :", error);
+    sendJson(res, 503, { error: "Le panneau d'administration n'a pas pu initialiser ses services." });
+  }
+}
+
+if (!process.env.VERCEL) {
+  await ensureInitialized();
+  server.listen(PORT, HOST, () => console.log("[ADMIN] Panneau Etheria actif sur " + HOST + ":" + PORT));
+  async function shutdown(): Promise<void> { server.close(); await pool.end(); }
+  process.once("SIGINT", () => void shutdown());
+  process.once("SIGTERM", () => void shutdown());
+}
