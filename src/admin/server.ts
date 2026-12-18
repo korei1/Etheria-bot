@@ -893,6 +893,24 @@ const server = createServer(async (req,res)=>{
       const species=await saveCompanionSpecies(speciesMatch[1],body,actor.username,req);sendJson(res,200,{species});return;
     }
 
+    const chatMatch=url.pathname.match(/^\/api\/team-chat(?:\/([a-z]+))?$/);
+    if(chatMatch&&(method==="GET"||method==="POST")){
+      const actor=method==="GET"?await requireSession(req,res):await requireMutation(req,res); if(!actor)return;
+      const channel=chatMatch[1]??"general";
+      const channelRoles:Record<string,string[]>={general:[],technical:["technical_developer"],gameplay:["gameplay_developer"],world:["world_developer"],content:["content_developer"]};
+      if(!Object.prototype.hasOwnProperty.call(channelRoles,channel)){sendJson(res,404,{error:"Salon inconnu."});return;}
+      const allowed=channel==="general"||actor.role==="owner"||actor.role==="administrator"||channelRoles[channel].includes(actor.role);
+      if(!allowed){sendJson(res,403,{error:"Ce salon est réservé à une autre catégorie de développeurs."});return;}
+      if(method==="GET"){
+        const result=await pool.query("SELECT id,channel,username,message,created_at FROM admin_chat_messages WHERE channel=$1 ORDER BY id DESC LIMIT 100",[channel]);
+        sendJson(res,200,{messages:result.rows.reverse()});return;
+      }
+      const body=await readJson(req);const message=typeof body.message==="string"?body.message.trim():"";
+      if(!message||message.length>2000){sendJson(res,400,{error:"Le message doit contenir entre 1 et 2 000 caractères."});return;}
+      const result=await pool.query("INSERT INTO admin_chat_messages(channel,username,message) VALUES($1,$2,$3) RETURNING id,channel,username,message,created_at",[channel,actor.username,message]);
+      sendJson(res,201,{message:result.rows[0]});return;
+    }
+
     sendJson(res,404,{error:"Route inconnue."});
   } catch(error) { handleError(error,res); }
 });
