@@ -101,6 +101,12 @@ test("une première conversation PNJ révèle le lieu et persiste les choix", {
       [characterId, accountId, countryId, spawnZoneId]
     );
 
+    const worldClockMigration = await readFile(
+      new URL("../src/database/migrations/0032_world_clock_and_time_zones.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(worldClockMigration);
+
     const discoveryMigration = await readFile(
       new URL("../src/database/migrations/0026_world_discoveries.sql", import.meta.url),
       "utf8"
