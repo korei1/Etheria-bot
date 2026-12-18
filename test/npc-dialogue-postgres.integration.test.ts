@@ -286,7 +286,7 @@ test("une première conversation PNJ révèle le lieu et persiste les choix", {
     );
     assert.deepEqual(
       discoveries.rows.map((row) => row.target_kind).sort(),
-      ["country", "spawn_zone"]
+      ["country", "settlement", "spawn_zone"]
     );
   } finally {
     await appPool?.end();
