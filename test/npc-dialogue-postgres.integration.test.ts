@@ -101,12 +101,6 @@ test("une première conversation PNJ révèle le lieu et persiste les choix", {
       [characterId, accountId, countryId, spawnZoneId]
     );
 
-    const worldClockMigration = await readFile(
-      new URL("../src/database/migrations/0032_world_clock_and_time_zones.sql", import.meta.url),
-      "utf8"
-    );
-    await setupClient.query(worldClockMigration);
-
     const discoveryMigration = await readFile(
       new URL("../src/database/migrations/0026_world_discoveries.sql", import.meta.url),
       "utf8"
@@ -122,6 +116,22 @@ test("une première conversation PNJ révèle le lieu et persiste les choix", {
       "utf8"
     );
     await setupClient.query(settlementMigration);
+
+    const travelMigration = await readFile(
+      new URL("../src/database/migrations/0029_world_travel_links.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(travelMigration);
+    const worldClockMigration = await readFile(
+      new URL("../src/database/migrations/0032_world_clock_and_time_zones.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(worldClockMigration);
+    const npcTravelMigration = await readFile(
+      new URL("../src/database/migrations/0035_npc_travel_plans.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(npcTravelMigration);
 
     const settlementId = randomUUID();
     const hiddenSettlementId = randomUUID();
