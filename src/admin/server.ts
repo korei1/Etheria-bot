@@ -6,8 +6,8 @@ import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from
 import { Pool } from "pg";
 import { updatePersistedSpeciesDefinition } from "../modules/companions/companion-species-catalog-repository.js";
 import { projectWorldMinute } from "../modules/world/world-clock.js";
+import { canAccessChatChannel, canWriteChatChannel, hasPermission, type Role } from "./permissions.js";
 
-type Role = "owner" | "administrator" | "technical_developer" | "gameplay_developer" | "world_developer" | "content_developer" | "observer";
 interface AdminUser { username: string; role: Role; passwordHash: string; }
 interface Session { username: string; role: Role; permissions: Record<string, boolean>; csrfToken: string; expiresAt: number; }
 interface LoginAttempt { count: number; resetAt: number; }
@@ -122,19 +122,6 @@ async function requireOwner(req: IncomingMessage, res: ServerResponse): Promise<
   if (!session) return undefined;
   if (session.role !== "owner") { sendJson(res, 403, { error: "Cette section est réservée au propriétaire d'Etheria." }); return undefined; }
   return session;
-}
-const ROLE_PERMISSIONS: Record<Exclude<Role,"owner">, string[]> = {
-  administrator: ["dashboard","players","technical","gameplay","world","content","settings","audit"],
-  technical_developer: ["dashboard","technical"],
-  gameplay_developer: ["dashboard","players","gameplay"],
-  world_developer: ["dashboard","world"],
-  content_developer: ["dashboard","content","gameplay"],
-  observer: ["dashboard","players","audit"]
-};
-function hasPermission(session: Session, permission: string): boolean {
-  if (session.role === "owner") return true;
-  if (typeof session.permissions[permission] === "boolean") return session.permissions[permission];
-  return ROLE_PERMISSIONS[session.role]?.includes(permission) ?? false;
 }
 async function requirePermission(req: IncomingMessage, res: ServerResponse, permission: string, mutation = false): Promise<Session | undefined> {
   const session = mutation ? await requireMutation(req,res) : await requireSession(req,res);
@@ -898,10 +885,8 @@ const server = createServer(async (req,res)=>{
     if(chatMatch&&(method==="GET"||method==="POST")){
       const actor=method==="GET"?await requireSession(req,res):await requireMutation(req,res); if(!actor)return;
       const channel=chatMatch[1]??"general";
-      const channelRoles:Record<string,string[]>={general:[],technical:["technical_developer"],gameplay:["gameplay_developer"],world:["world_developer"],content:["content_developer"]};
-      if(!Object.prototype.hasOwnProperty.call(channelRoles,channel)){sendJson(res,404,{error:"Salon inconnu."});return;}
-      const allowed=channel==="general"||actor.role==="owner"||actor.role==="administrator"||channelRoles[channel].includes(actor.role);
-      if(!allowed){sendJson(res,403,{error:"Ce salon est réservé à une autre catégorie de développeurs."});return;}
+      if(!canAccessChatChannel(actor.role,channel)){sendJson(res,channel==="general"||["technical","gameplay","world","content"].includes(channel)?403:404,{error:"Ce salon est inaccessible à ce rôle ou n'existe pas."});return;}
+      if(method==="POST"&&!canWriteChatChannel(actor.role,channel)){sendJson(res,403,{error:"Le rôle observateur ne peut pas envoyer de message."});return;}
       if(method==="GET"){
         const result=await pool.query("SELECT id,channel,username,message,created_at FROM admin_chat_messages WHERE channel=$1 ORDER BY id DESC LIMIT 100",[channel]);
         sendJson(res,200,{messages:result.rows.reverse()});return;
