@@ -30,7 +30,7 @@ test("refuse les jours dupliqués, les minutes hors journée et les clés invali
 });
 
 test("calcule le prochain départ dans le fuseau local et le reconvertit en temps mondial", () => {
-  const current = 10 * WORLD_MINUTES_PER_DAY + 7 * 60;
+  const current = 10 * WORLD_MINUTES_PER_DAY + 5 * 60;
   const currentLocal = getLocalWorldDate(current, zone);
   const schedule = {
     weekdays: [currentLocal.weekday],
@@ -50,7 +50,7 @@ test("si l'heure locale du jour est passée, choisit la prochaine semaine", () =
     departureMinute: 8 * 60,
     routeKey: "route_test"
   });
-  assert.equal(next, current + 7 * WORLD_MINUTES_PER_DAY);
+  assert.equal(next, current + 7 * WORLD_MINUTES_PER_DAY - 4 * 60);
 });
 
 test("le décalage de fuseau peut faire passer un départ au jour mondial précédent", () => {
