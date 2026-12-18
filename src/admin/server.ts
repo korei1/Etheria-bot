@@ -463,7 +463,7 @@ async function getAudit(includeSecret:boolean): Promise<Array<Record<string, unk
 }
 async function listAdminUsers(): Promise<Array<Record<string, unknown>>> {
   if (!persistentAdminStore) return BOOTSTRAP_USERS.map(u=>({username:u.username,role:u.role,is_active:true,source:"environment"}));
-  const result = await pool.query("SELECT id,username,role,is_active,created_at,last_login_at FROM admin_users ORDER BY created_at");
+  const result = await pool.query("SELECT id,username,role,is_active,permission_overrides,created_at,last_login_at FROM admin_users ORDER BY created_at");
   return result.rows;
 }
 async function createAdminUser(body: Record<string, unknown>, actor: string, req: IncomingMessage): Promise<Record<string, unknown>> {
