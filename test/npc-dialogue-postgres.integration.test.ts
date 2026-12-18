@@ -127,6 +127,16 @@ test("une première conversation PNJ révèle le lieu et persiste les choix", {
       "utf8"
     );
     await setupClient.query(worldClockMigration);
+    const npcScheduleMigration = await readFile(
+      new URL("../src/database/migrations/0033_npc_local_presence_schedules.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(npcScheduleMigration);
+    const npcActivitiesMigration = await readFile(
+      new URL("../src/database/migrations/0034_npc_daily_activities.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(npcActivitiesMigration);
     const npcTravelMigration = await readFile(
       new URL("../src/database/migrations/0035_npc_travel_plans.sql", import.meta.url),
       "utf8"
