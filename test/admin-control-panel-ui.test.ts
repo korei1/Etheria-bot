@@ -12,7 +12,7 @@ test("le script du panneau est syntaxiquement valide", () => {
 
 test("tous les identifiants DOM statiques utilisés par le script existent", () => {
   const ids = [...app.matchAll(/getElementById\(["']([^"']+)["']\)/g)].map(match => match[1]);
-  const missing = [...new Set(ids)].filter(id => !new RegExp("id=[\\"']" + id + "[\\"']").test(html));
+  const missing = [...new Set(ids)].filter(id => !html.includes("id=\"" + id + "\"") && !html.includes("id=\x27" + id + "\x27"));
   assert.deepEqual(missing, []);
 });
 
