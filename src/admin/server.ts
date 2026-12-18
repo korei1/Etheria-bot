@@ -2,7 +2,7 @@ import "dotenv/config";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { Pool } from "pg";
 import { updatePersistedSpeciesDefinition } from "../modules/companions/companion-species-catalog-repository.js";
 import { projectWorldMinute } from "../modules/world/world-clock.js";
@@ -25,7 +25,6 @@ const sessionSecret = process.env.ADMIN_SESSION_SECRET ?? "";
 if (sessionSecret.length < 32) throw new Error("ADMIN_SESSION_SECRET doit contenir au moins 32 caractères aléatoires.");
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL est obligatoire pour le panneau d'administration.");
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 8_000, application_name: "etheria-admin" });
-const sessions = new Map<string, Session>();
 const loginAttempts = new Map<string, LoginAttempt>();
 let persistentAdminStore = false;
 
@@ -97,7 +96,7 @@ function getCookie(req: IncomingMessage, name: string): string | undefined {
   }
   return undefined;
 }
-function getSession(req: IncomingMessage): { token: string; session: Session } | undefined {
+async function getSession(req: IncomingMessage): Promise<{ token: string; session: Session } | undefined> {
   const signed = getCookie(req, SESSION_COOKIE);
   if (!signed) return undefined;
   const [token, signature] = signed.split(".");
@@ -105,13 +104,16 @@ function getSession(req: IncomingMessage): { token: string; session: Session } |
   const expected = createHmac("sha256", sessionSecret).update(token).digest("base64url");
   const supplied = Buffer.from(signature), expectedBytes = Buffer.from(expected);
   if (supplied.length !== expectedBytes.length || !timingSafeEqual(supplied, expectedBytes)) return undefined;
-  const session = sessions.get(token);
-  if (!session) return undefined;
-  if (session.expiresAt <= Date.now()) { sessions.delete(token); return undefined; }
-  return { token, session };
+  const result = await pool.query<{username:string;role:Role;csrf_token:string;expires_at:Date}>(
+    "SELECT s.username,u.role,s.csrf_token,s.expires_at FROM admin_sessions s JOIN admin_users u ON u.username=s.username WHERE s.token_hash=$1 AND s.expires_at>NOW() AND u.is_active=TRUE",
+    [createHash("sha256").update(token).digest("hex")]
+  );
+  const row = result.rows[0];
+  if (!row) return undefined;
+  return { token, session: { username: row.username, role: row.role, csrfToken: row.csrf_token, expiresAt: new Date(row.expires_at).getTime() } };
 }
 function requireSession(req: IncomingMessage, res: ServerResponse): Session | undefined {
-  const current = getSession(req);
+  const current = await getSession(req);
   if (!current) { sendJson(res, 401, { error: "Authentification requise." }); return undefined; }
   return current.session;
 }
@@ -472,7 +474,7 @@ async function updateAdminUser(id: string, body: Record<string, unknown>, actor:
   }
   const result = await pool.query("UPDATE admin_users SET role=$2,is_active=$3,updated_at=NOW() WHERE id=$1 RETURNING id,username,role,is_active,created_at,last_login_at",[id,role,active]);
   if (!active || role !== current.role) {
-    for (const [token, session] of sessions) if (session.username === current.username) sessions.delete(token);
+    await pool.query("DELETE FROM admin_sessions WHERE username=$1",[current.username]);
   }
   await audit(actor,"update","admin_user",id,current,result.rows[0],req);
   return result.rows[0];
@@ -483,7 +485,7 @@ async function resetAdminPassword(id:string,password:string,actor:string,req:Inc
   if(password.length<14||password.length>200)throw new Error("Le mot de passe doit contenir au moins 14 caractères.");
   const before=await pool.query("SELECT id,username,role,is_active FROM admin_users WHERE id=$1",[id]);if(!before.rowCount)throw new Error("Compte administrateur introuvable.");
   await pool.query("UPDATE admin_users SET password_hash=$2,updated_at=NOW() WHERE id=$1",[id,hashPassword(password)]);
-  for(const [token,session] of sessions)if(session.username===before.rows[0].username)sessions.delete(token);
+  await pool.query("DELETE FROM admin_sessions WHERE username=$1",[before.rows[0].username]);
   await audit(actor,"password_reset","admin_user",id,before.rows[0],{...before.rows[0],password_hash:"[masqué]"},req);
 }
 
@@ -730,7 +732,7 @@ const server = createServer(async (req,res)=>{
   try {
     if (method === "GET" && !url.pathname.startsWith("/api/")) { await serveStatic(url.pathname,res); return; }
     if (method === "GET" && url.pathname === "/api/session") {
-      const current=getSession(req);
+      const current=await getSession(req);
       sendJson(res,200,current?{authenticated:true,username:current.session.username,role:current.session.role,csrfToken:current.session.csrfToken}:{authenticated:false});
       return;
     }
@@ -747,15 +749,15 @@ const server = createServer(async (req,res)=>{
       const token=randomBytes(32).toString("base64url");
       const signed=token+"."+createHmac("sha256",sessionSecret).update(token).digest("base64url");
       const session:Session={username:user.username,role:user.role,csrfToken:randomBytes(32).toString("base64url"),expiresAt:Date.now()+SESSION_DURATION_MS};
-      sessions.set(token,session); setSessionCookie(res,signed);
+      await pool.query("INSERT INTO admin_sessions(token_hash,username,csrf_token,expires_at) VALUES($1,$2,$3,to_timestamp($4/1000.0))",[createHash("sha256").update(token).digest("hex"),session.username,session.csrfToken,session.expiresAt]); setSessionCookie(res,signed);
       sendJson(res,200,{authenticated:true,username:session.username,role:session.role,csrfToken:session.csrfToken}); return;
     }
     if (method === "POST" && url.pathname === "/api/logout") {
       const current=requireMutation(req,res); if (!current) return;
-      const session=getSession(req); if(session)sessions.delete(session.token);
+      const session=await getSession(req); if(session)await pool.query("DELETE FROM admin_sessions WHERE token_hash=$1",[createHash("sha256").update(session.token).digest("hex")]);
       clearSessionCookie(res); sendJson(res,200,{authenticated:false}); return;
     }
-    if (url.pathname.startsWith("/api/") && !getSession(req)) { sendJson(res,401,{error:"Authentification requise."}); return; }
+    if (url.pathname.startsWith("/api/") && !(await getSession(req))) { sendJson(res,401,{error:"Authentification requise."}); return; }
     if (method === "GET" && url.pathname === "/api/overview") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getOverview()); return; }
     if (method === "GET" && url.pathname === "/api/stats/activity") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getActivityStats()); return; }
     if (method === "GET" && url.pathname === "/api/players") { requireSession(req,res); if(res.headersSent)return; sendJson(res,200,{players:await getPlayers()}); return; }
