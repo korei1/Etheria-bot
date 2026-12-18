@@ -7,9 +7,9 @@ import { Pool } from "pg";
 import { updatePersistedSpeciesDefinition } from "../modules/companions/companion-species-catalog-repository.js";
 import { projectWorldMinute } from "../modules/world/world-clock.js";
 
-type Role = "owner" | "developer";
+type Role = "owner" | "administrator" | "technical_developer" | "gameplay_developer" | "world_developer" | "content_developer" | "observer";
 interface AdminUser { username: string; role: Role; passwordHash: string; }
-interface Session { username: string; role: Role; csrfToken: string; expiresAt: number; }
+interface Session { username: string; role: Role; permissions: Record<string, boolean>; csrfToken: string; expiresAt: number; }
 interface LoginAttempt { count: number; resetAt: number; }
 const SESSION_COOKIE = "etheria_admin_session";
 const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
@@ -41,7 +41,7 @@ function loadBootstrapUsers(): AdminUser[] {
     const role = item.role;
     const password = item.password;
     if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new Error("Un nom d'utilisateur administrateur est invalide.");
-    if (role !== "owner" && role !== "developer") throw new Error("Le rôle doit être owner ou developer.");
+    if (typeof role !== "string" || !["owner","administrator","technical_developer","gameplay_developer","world_developer","content_developer","observer"].includes(role)) throw new Error("Rôle administrateur invalide.");
     if (typeof password !== "string" || password.length < 14) throw new Error("Chaque mot de passe administrateur doit contenir au moins 14 caractères.");
     return { username, role, passwordHash: hashPassword(password) };
   });
@@ -104,13 +104,13 @@ async function getSession(req: IncomingMessage): Promise<{ token: string; sessio
   const expected = createHmac("sha256", sessionSecret).update(token).digest("base64url");
   const supplied = Buffer.from(signature), expectedBytes = Buffer.from(expected);
   if (supplied.length !== expectedBytes.length || !timingSafeEqual(supplied, expectedBytes)) return undefined;
-  const result = await pool.query<{username:string;role:Role;csrf_token:string;expires_at:Date}>(
-    "SELECT s.username,u.role,s.csrf_token,s.expires_at FROM admin_sessions s JOIN admin_users u ON u.username=s.username WHERE s.token_hash=$1 AND s.expires_at>NOW() AND u.is_active=TRUE",
+  const result = await pool.query<{username:string;role:Role;permission_overrides:Record<string,boolean>;csrf_token:string;expires_at:Date}>(
+    "SELECT s.username,u.role,u.permission_overrides,s.csrf_token,s.expires_at FROM admin_sessions s JOIN admin_users u ON u.username=s.username WHERE s.token_hash=$1 AND s.expires_at>NOW() AND u.is_active=TRUE",
     [createHash("sha256").update(token).digest("hex")]
   );
   const row = result.rows[0];
   if (!row) return undefined;
-  return { token, session: { username: row.username, role: row.role, csrfToken: row.csrf_token, expiresAt: new Date(row.expires_at).getTime() } };
+  return { token, session: { username: row.username, role: row.role, permissions: row.permission_overrides ?? {}, csrfToken: row.csrf_token, expiresAt: new Date(row.expires_at).getTime() } };
 }
 async function requireSession(req: IncomingMessage, res: ServerResponse): Promise<Session | undefined> {
   const current = await getSession(req);
@@ -121,6 +121,26 @@ async function requireOwner(req: IncomingMessage, res: ServerResponse): Promise<
   const session = await requireSession(req, res);
   if (!session) return undefined;
   if (session.role !== "owner") { sendJson(res, 403, { error: "Cette section est réservée au propriétaire d'Etheria." }); return undefined; }
+  return session;
+}
+const ROLE_PERMISSIONS: Record<Exclude<Role,"owner">, string[]> = {
+  administrator: ["dashboard","players","technical","gameplay","world","content","settings","audit"],
+  technical_developer: ["dashboard","technical"],
+  gameplay_developer: ["dashboard","players","gameplay"],
+  world_developer: ["dashboard","world"],
+  content_developer: ["dashboard","content","gameplay"],
+  observer: ["dashboard","players","audit"]
+};
+function hasPermission(session: Session, permission: string): boolean {
+  if (session.role === "owner") return true;
+  if (typeof session.permissions[permission] === "boolean") return session.permissions[permission];
+  return ROLE_PERMISSIONS[session.role]?.includes(permission) ?? false;
+}
+async function requirePermission(req: IncomingMessage, res: ServerResponse, permission: string, mutation = false): Promise<Session | undefined> {
+  const session = mutation ? await requireMutation(req,res) : await requireSession(req,res);
+  if (!session) return undefined;
+  if (!hasPermission(session,permission)) { sendJson(res,403,{error:"Permission insuffisante : "+permission}); return undefined; }
+  if (mutation && session.role === "observer") { sendJson(res,403,{error:"Le rôle observateur ne peut effectuer aucune modification."}); return undefined; }
   return session;
 }
 function isSameOrigin(req: IncomingMessage): boolean {
@@ -453,7 +473,7 @@ async function createAdminUser(body: Record<string, unknown>, actor: string, req
   const role = body.role;
   if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new Error("Identifiant invalide (3 à 32 caractères).");
   if (password.length < 14 || password.length > 200) throw new Error("Le mot de passe doit contenir au moins 14 caractères.");
-  if (role !== "owner" && role !== "developer") throw new Error("Rôle invalide.");
+  if (typeof role !== "string" || !["owner","administrator","technical_developer","gameplay_developer","world_developer","content_developer","observer"].includes(role)) throw new Error("Rôle invalide.");
   const result = await pool.query("INSERT INTO admin_users(username,role,password_hash,created_by) VALUES($1,$2,$3,$4) RETURNING id,username,role,is_active,created_at",[username,role,hashPassword(password),actor]);
   await audit(actor,"create","admin_user",String(result.rows[0].id),null,{...result.rows[0],password_hash:"[masqué]"},req);
   return result.rows[0];
@@ -465,7 +485,7 @@ async function updateAdminUser(id: string, body: Record<string, unknown>, actor:
   const current = before.rows[0];
   const role = body.role === undefined ? current.role : body.role;
   const active = body.isActive === undefined ? current.is_active : body.isActive;
-  if (role !== "owner" && role !== "developer") throw new Error("Rôle invalide.");
+  if (typeof role !== "string" || !["owner","administrator","technical_developer","gameplay_developer","world_developer","content_developer","observer"].includes(role)) throw new Error("Rôle invalide.");
   if (typeof active !== "boolean") throw new Error("État du compte invalide.");
   if (current.username === actor && (!active || role !== "owner")) throw new Error("Vous ne pouvez pas désactiver ou rétrograder votre propre compte.");
   if (current.role === "owner" && (role !== "owner" || !active)) {
@@ -748,7 +768,7 @@ const server = createServer(async (req,res)=>{
       loginAttempts.delete(ip);
       const token=randomBytes(32).toString("base64url");
       const signed=token+"."+createHmac("sha256",sessionSecret).update(token).digest("base64url");
-      const session:Session={username:user.username,role:user.role,csrfToken:randomBytes(32).toString("base64url"),expiresAt:Date.now()+SESSION_DURATION_MS};
+      const session:Session={username:user.username,role:user.role,permissions:{},csrfToken:randomBytes(32).toString("base64url"),expiresAt:Date.now()+SESSION_DURATION_MS};
       await pool.query("INSERT INTO admin_sessions(token_hash,username,csrf_token,expires_at) VALUES($1,$2,$3,to_timestamp($4/1000.0))",[createHash("sha256").update(token).digest("hex"),session.username,session.csrfToken,session.expiresAt]); setSessionCookie(res,signed);
       sendJson(res,200,{authenticated:true,username:session.username,role:session.role,csrfToken:session.csrfToken}); return;
     }
