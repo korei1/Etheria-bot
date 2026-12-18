@@ -105,21 +105,15 @@ Après application de la migration 0036, les comptes bootstrap sont ajoutés dan
 
 ## Migrations et état de Supabase
 
-**Ne pas appliquer directement la migration 0036 à la base distante actuelle.**
+Vérification du 18 décembre 2026 via l'historique des migrations Supabase :
 
-L'audit du 15 novembre 2026 a constaté que le schéma distant ne contient que les six tables du socle 0001, que le registre distant des migrations est vide et que les migrations 0002 à 0035 ne sont pas présentes. Le dépôt ne possède pas encore d'exécuteur de migrations fiable.
+- Les migrations 0002 à 0035 sont enregistrées comme appliquées.
+- La migration 0036_admin_control_plane est enregistrée comme appliquée.
+- La migration 0037_admin_persistent_sessions est enregistrée comme appliquée.
+- L'entrée de baseline 0001 n'apparaît pas dans cet historique et reste à réconcilier ; ne pas rejouer son SQL sur la base existante.
+- La restauration d'une sauvegarde n'a pas été vérifiée. Le statut de sauvegarde reste donc « non vérifié ».
 
-La migration 0036_admin_control_plane.sql dépend notamment des tables countries, world_administrative_areas et des structures de géographie créées par les migrations précédentes. Elle doit être appliquée après reprise contrôlée et validation de 0001 à 0035.
-
-Procédure obligatoire :
-1. Vérifier une sauvegarde Supabase restaurable.
-2. Enregistrer correctement le socle 0001 existant comme baseline sans rejouer son SQL.
-3. Tester 0002 à 0035 dans une base isolée et corriger les écarts.
-4. Appliquer les migrations approuvées dans l'ordre.
-5. Appliquer 0036_admin_control_plane.sql.
-6. Vérifier la connexion, les rôles, RLS, les formulaires et les journaux avant toute ouverture.
-
-Aucune migration n'est lancée automatiquement par le panneau ou au démarrage du bot.
+Ne pas réappliquer les migrations 0036 ou 0037. Avant toute nouvelle migration, vérifier l'historique et l'état réel du schéma, puis préparer une sauvegarde restaurable. L'exploration SQL du panneau reste strictement en lecture seule.
 
 ## Export et sauvegardes
 
