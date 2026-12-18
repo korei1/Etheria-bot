@@ -93,10 +93,17 @@ export async function getOrCreateAccount(
     );
 
     let maxPlayers: number | null = null;
-    const capacitySetting = await client.query<{ value: unknown }>(
-      "SELECT value FROM admin_settings WHERE namespace='server' AND setting_key='max_players' LIMIT 1"
-    );
-    const configuredCapacity = capacitySetting.rows[0]?.value;
+    let configuredCapacity: unknown;
+    try {
+      const capacitySetting = await client.query<{ value: unknown }>(
+        "SELECT value FROM admin_settings WHERE namespace='server' AND setting_key='max_players' LIMIT 1"
+      );
+      configuredCapacity = capacitySetting.rows[0]?.value;
+    } catch (error) {
+      // Les environnements sans le panneau d'administration restent en capacité illimitée.
+      if (!(typeof error === "object" && error !== null && "code" in error &&
+          (error as { code: unknown }).code === "42P01")) throw error;
+    }
     if (configuredCapacity !== undefined && configuredCapacity !== null) {
       if (typeof configuredCapacity !== "number" ||
           !Number.isSafeInteger(configuredCapacity) ||
