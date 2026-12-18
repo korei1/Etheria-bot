@@ -474,7 +474,7 @@ async function createAdminUser(body: Record<string, unknown>, actor: string, req
   if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new Error("Identifiant invalide (3 à 32 caractères).");
   if (password.length < 14 || password.length > 200) throw new Error("Le mot de passe doit contenir au moins 14 caractères.");
   if (typeof role !== "string" || !["owner","administrator","technical_developer","gameplay_developer","world_developer","content_developer","observer"].includes(role)) throw new Error("Rôle invalide.");
-  const result = await pool.query("INSERT INTO admin_users(username,role,password_hash,created_by) VALUES($1,$2,$3,$4) RETURNING id,username,role,is_active,created_at",[username,role,hashPassword(password),actor]);
+  const overrides = body.permissionOverrides && typeof body.permissionOverrides === "object" && !Array.isArray(body.permissionOverrides) ? body.permissionOverrides : {};\n  const result = await pool.query("INSERT INTO admin_users(username,role,password_hash,created_by,permission_overrides) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING id,username,role,is_active,permission_overrides,created_at",[username,role,hashPassword(password),actor,JSON.stringify(overrides)]);
   await audit(actor,"create","admin_user",String(result.rows[0].id),null,{...result.rows[0],password_hash:"[masqué]"},req);
   return result.rows[0];
 }
@@ -492,7 +492,7 @@ async function updateAdminUser(id: string, body: Record<string, unknown>, actor:
     const owners = await pool.query("SELECT COUNT(*)::int AS count FROM admin_users WHERE role='owner' AND is_active=TRUE AND id<>$1",[id]);
     if (owners.rows[0].count < 1) throw new Error("Il doit rester au moins un propriétaire actif.");
   }
-  const result = await pool.query("UPDATE admin_users SET role=$2,is_active=$3,updated_at=NOW() WHERE id=$1 RETURNING id,username,role,is_active,created_at,last_login_at",[id,role,active]);
+  const overrides = body.permissionOverrides && typeof body.permissionOverrides === "object" && !Array.isArray(body.permissionOverrides) ? body.permissionOverrides : undefined;\n  const result = await pool.query("UPDATE admin_users SET role=$2,is_active=$3,permission_overrides=COALESCE($4::jsonb,permission_overrides),updated_at=NOW() WHERE id=$1 RETURNING id,username,role,is_active,permission_overrides,created_at,last_login_at",[id,role,active,overrides ? JSON.stringify(overrides) : null]);
   if (!active || role !== current.role) {
     await pool.query("DELETE FROM admin_sessions WHERE username=$1",[current.username]);
   }
