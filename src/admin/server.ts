@@ -130,7 +130,7 @@ function isSameOrigin(req: IncomingMessage): boolean {
 }
 async function requireMutation(req: IncomingMessage, res: ServerResponse): Promise<Session | undefined> {
   if (!isSameOrigin(req)) { sendJson(res, 403, { error: "Origine de requête refusée." }); return undefined; }
-  const session = requireSession(req, res);
+  const session = await requireSession(req, res);
   if (!session) return undefined;
   if (req.headers["x-csrf-token"] !== session.csrfToken) { sendJson(res, 403, { error: "Jeton de sécurité invalide." }); return undefined; }
   return session;
