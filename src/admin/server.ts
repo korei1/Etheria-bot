@@ -492,7 +492,8 @@ async function updateAdminUser(id: string, body: Record<string, unknown>, actor:
     const owners = await pool.query("SELECT COUNT(*)::int AS count FROM admin_users WHERE role='owner' AND is_active=TRUE AND id<>$1",[id]);
     if (owners.rows[0].count < 1) throw new Error("Il doit rester au moins un propriétaire actif.");
   }
-  const overrides = body.permissionOverrides && typeof body.permissionOverrides === "object" && !Array.isArray(body.permissionOverrides) ? body.permissionOverrides : undefined;\n  const result = await pool.query("UPDATE admin_users SET role=$2,is_active=$3,permission_overrides=COALESCE($4::jsonb,permission_overrides),updated_at=NOW() WHERE id=$1 RETURNING id,username,role,is_active,permission_overrides,created_at,last_login_at",[id,role,active,overrides ? JSON.stringify(overrides) : null]);
+  const overrides = body.permissionOverrides && typeof body.permissionOverrides === "object" && !Array.isArray(body.permissionOverrides) ? body.permissionOverrides : undefined;
+  const result = await pool.query("UPDATE admin_users SET role=$2,is_active=$3,permission_overrides=COALESCE($4::jsonb,permission_overrides),updated_at=NOW() WHERE id=$1 RETURNING id,username,role,is_active,permission_overrides,created_at,last_login_at",[id,role,active,overrides ? JSON.stringify(overrides) : null]);
   if (!active || role !== current.role) {
     await pool.query("DELETE FROM admin_sessions WHERE username=$1",[current.username]);
   }
