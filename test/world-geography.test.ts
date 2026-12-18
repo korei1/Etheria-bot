@@ -73,7 +73,7 @@ test("les éléments Umbrelune restent invisibles avant découverte", () => {
   ]);
 
   assert.deepEqual(
-    listVisibleWorldGeographicFeatures(registry, []).map((entry) => entry.key),
+    listVisibleWorldGeographicFeatures(registry, new Set()).map((entry) => entry.key),
     ["forest_test"]
   );
   assert.deepEqual(
