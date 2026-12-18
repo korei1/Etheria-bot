@@ -768,8 +768,8 @@ const server = createServer(async (req,res)=>{
       const updated=await updateWorldClock(await readJson(req),actor.username,req); sendJson(res,200,{updated:true,revision:updated.revision}); return;
     }
     if (method === "GET" && url.pathname === "/api/diagnostics") { await requireSession(req,res); if(res.headersSent)return; sendJson(res,200,await getDiagnostics()); return; }
-    if (method === "GET" && url.pathname === "/api/laws") { const viewer=await await requireSession(req,res); if(!viewer)return; sendJson(res,200,{laws:await getLaws(viewer.role==="owner")}); return; }
-    if (method === "GET" && url.pathname === "/api/laws/meta") { const viewer=await await requireSession(req,res); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
+    if (method === "GET" && url.pathname === "/api/laws") { const viewer=await requireSession(req,res); if(!viewer)return; sendJson(res,200,{laws:await getLaws(viewer.role==="owner")}); return; }
+    if (method === "GET" && url.pathname === "/api/laws/meta") { const viewer=await requireSession(req,res); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
     if (method === "POST" && url.pathname === "/api/laws") {
       const actor=await requireMutation(req,res); if(!actor)return;
       const body=await readJson(req);
@@ -811,7 +811,7 @@ const server = createServer(async (req,res)=>{
     if(settingDeleteMatch&&method==="DELETE"){const actor=await requireMutation(req,res);if(!actor)return;const body=await readJson(req);await deleteSetting(settingDeleteMatch[1],settingDeleteMatch[2],Number(body.expectedRevision),actor.username,req);sendJson(res,200,{deleted:true});return;}
     if(method==="GET"&&url.pathname==="/api/export/configuration"){await requireOwner(req,res);if(res.headersSent)return;res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Disposition":"attachment; filename=etheria-admin-configuration.json","Cache-Control":"no-store"});res.end(JSON.stringify(await exportAdminConfiguration(),null,2));return;}
 
-    if (method === "GET" && url.pathname === "/api/audit") { const viewer=await await requireSession(req,res); if(!viewer)return; sendJson(res,200,{entries:await getAudit(viewer.role==="owner")}); return; }
+    if (method === "GET" && url.pathname === "/api/audit") { const viewer=await requireSession(req,res); if(!viewer)return; sendJson(res,200,{entries:await getAudit(viewer.role==="owner")}); return; }
     if (method === "GET" && url.pathname === "/api/admin-users") {
       await requireOwner(req,res); if(res.headersSent)return; sendJson(res,200,{users:await listAdminUsers(),persistent:persistentAdminStore}); return;
     }
@@ -831,10 +831,10 @@ const server = createServer(async (req,res)=>{
       const user=await updateAdminUser(adminMatch[1],await readJson(req),actor.username,req); sendJson(res,200,{user}); return;
     }
 
-    if(method==="GET"&&url.pathname==="/api/countries"){const viewer=await await requireSession(req,res);if(!viewer)return;sendJson(res,200,{countries:await getCountries(viewer.role==="owner")});return;}
+    if(method==="GET"&&url.pathname==="/api/countries"){const viewer=await requireSession(req,res);if(!viewer)return;sendJson(res,200,{countries:await getCountries(viewer.role==="owner")});return;}
     const countryMatch=url.pathname.match(/^\/api\/countries\/([0-9a-f-]+)$/i);
     if(countryMatch&&method==="PATCH"){const actor=await requireMutation(req,res);if(!actor)return;const country=await updateCountry(countryMatch[1],await readJson(req),actor,req);sendJson(res,200,{country});return;}
-    if(method==="GET"&&url.pathname==="/api/institutions"){const viewer=await await requireSession(req,res);if(!viewer)return;sendJson(res,200,{institutions:await getInstitutions(viewer.role==="owner")});return;}
+    if(method==="GET"&&url.pathname==="/api/institutions"){const viewer=await requireSession(req,res);if(!viewer)return;sendJson(res,200,{institutions:await getInstitutions(viewer.role==="owner")});return;}
     if(method==="POST"&&url.pathname==="/api/institutions"){
       const actor=await requireMutation(req,res);if(!actor)return;
       const body=await readJson(req);
@@ -859,7 +859,7 @@ const server = createServer(async (req,res)=>{
       if(actor.role!=="owner"&&!(await isPublicCompanionRegion(String(body.regionKey??"")))){sendJson(res,403,{error:"Accès propriétaire requis pour créer une espèce dans une région secrète."});return;}
       const species=await createCompanionSpecies(body,actor.username,req);sendJson(res,201,{species});return;
     }
-    if(method==="GET"&&url.pathname==="/api/companions/catalog"){await requireSession(req,res);if(res.headersSent)return;const viewer=await await requireSession(req,res);if(!viewer)return;sendJson(res,200,{species:await getCompanionSpecies(viewer.role==="owner"),available:await tableExists("companion_species_catalog")});return;}
+    if(method==="GET"&&url.pathname==="/api/companions/catalog"){const viewer=await requireSession(req,res);if(!viewer)return;sendJson(res,200,{species:await getCompanionSpecies(viewer.role==="owner"),available:await tableExists("companion_species_catalog")});return;}
     const speciesMatch=url.pathname.match(/^\/api\/companions\/catalog\/([a-z0-9_]+)$/i);
     if(speciesMatch&&method==="PUT"){
       const actor=await requireMutation(req,res);if(!actor)return;
