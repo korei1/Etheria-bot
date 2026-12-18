@@ -789,7 +789,7 @@ const server = createServer(async (req,res)=>{
     }
     if (method === "GET" && url.pathname === "/api/diagnostics") { await requirePermission(req,res,"technical"); if(res.headersSent)return; sendJson(res,200,await getDiagnostics()); return; }
     if (method === "GET" && url.pathname === "/api/laws") { const viewer=await requirePermission(req,res,"world"); if(!viewer)return; sendJson(res,200,{laws:await getLaws(viewer.role==="owner")}); return; }
-    if (method === "GET" && url.pathname === "/api/laws/meta") { const viewer=await requireSession(req,res); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
+    if (method === "GET" && url.pathname === "/api/laws/meta") { const viewer=await requirePermission(req,res,"world"); if(!viewer)return; sendJson(res,200,await getLawMeta(viewer.role==="owner")); return; }
     if (method === "POST" && url.pathname === "/api/laws") {
       const actor=await requirePermission(req,res,"world",true); if(!actor)return;
       const body=await readJson(req);
@@ -853,7 +853,7 @@ const server = createServer(async (req,res)=>{
 
     if(method==="GET"&&url.pathname==="/api/countries"){const viewer=await requirePermission(req,res,"world");if(!viewer)return;sendJson(res,200,{countries:await getCountries(viewer.role==="owner")});return;}
     const countryMatch=url.pathname.match(/^\/api\/countries\/([0-9a-f-]+)$/i);
-    if(countryMatch&&method==="PATCH"){const actor=await requirePermission(req,res,"settings",true);if(!actor)return;const country=await updateCountry(countryMatch[1],await readJson(req),actor,req);sendJson(res,200,{country});return;}
+    if(countryMatch&&method==="PATCH"){const actor=await requirePermission(req,res,"world",true);if(!actor)return;const country=await updateCountry(countryMatch[1],await readJson(req),actor,req);sendJson(res,200,{country});return;}
     if(method==="GET"&&url.pathname==="/api/institutions"){const viewer=await requirePermission(req,res,"world");if(!viewer)return;sendJson(res,200,{institutions:await getInstitutions(viewer.role==="owner")});return;}
     if(method==="POST"&&url.pathname==="/api/institutions"){
       const actor=await requirePermission(req,res,"world",true);if(!actor)return;
