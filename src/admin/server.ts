@@ -43,7 +43,7 @@ function loadBootstrapUsers(): AdminUser[] {
     if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new Error("Un nom d'utilisateur administrateur est invalide.");
     if (typeof role !== "string" || !["owner","administrator","technical_developer","gameplay_developer","world_developer","content_developer","observer"].includes(role)) throw new Error("Rôle administrateur invalide.");
     if (typeof password !== "string" || password.length < 14) throw new Error("Chaque mot de passe administrateur doit contenir au moins 14 caractères.");
-    return { username, role, passwordHash: hashPassword(password) };
+    return { username, role: role as Role, passwordHash: hashPassword(password) };
   });
   if (new Set(users.map((user) => user.username)).size !== users.length) throw new Error("Les noms d'utilisateur administrateur doivent être uniques.");
   return users;
@@ -474,7 +474,8 @@ async function createAdminUser(body: Record<string, unknown>, actor: string, req
   if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new Error("Identifiant invalide (3 à 32 caractères).");
   if (password.length < 14 || password.length > 200) throw new Error("Le mot de passe doit contenir au moins 14 caractères.");
   if (typeof role !== "string" || !["owner","administrator","technical_developer","gameplay_developer","world_developer","content_developer","observer"].includes(role)) throw new Error("Rôle invalide.");
-  const overrides = body.permissionOverrides && typeof body.permissionOverrides === "object" && !Array.isArray(body.permissionOverrides) ? body.permissionOverrides : {};\n  const result = await pool.query("INSERT INTO admin_users(username,role,password_hash,created_by,permission_overrides) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING id,username,role,is_active,permission_overrides,created_at",[username,role,hashPassword(password),actor,JSON.stringify(overrides)]);
+  const overrides = body.permissionOverrides && typeof body.permissionOverrides === "object" && !Array.isArray(body.permissionOverrides) ? body.permissionOverrides : {};
+  const result = await pool.query("INSERT INTO admin_users(username,role,password_hash,created_by,permission_overrides) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING id,username,role,is_active,permission_overrides,created_at",[username,role,hashPassword(password),actor,JSON.stringify(overrides)]);
   await audit(actor,"create","admin_user",String(result.rows[0].id),null,{...result.rows[0],password_hash:"[masqué]"},req);
   return result.rows[0];
 }
