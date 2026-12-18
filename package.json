@@ -11,7 +11,9 @@
     "dev": "tsx watch src/index.ts",
     "typecheck": "tsc --noEmit",
     "db:check": "tsx src/database/check.ts",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "admin": "tsx src/admin/server.ts",
+    "start:admin": "node dist/admin/server.js"
   },
   "engines": {
     "node": ">=20.0.0"

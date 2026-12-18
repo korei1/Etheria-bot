@@ -8,7 +8,7 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 test("un verrou de personnage sérialise deux retraits concurrents", {
   skip: !databaseUrl
 }, async () => {
-  const pool = new Pool({ connectionString: databaseUrl, max: 2 });
+  const pool = new Pool({ connectionString: databaseUrl, max: 3 });
   const setup = await pool.connect();
   const first = await pool.connect();
   const second = await pool.connect();

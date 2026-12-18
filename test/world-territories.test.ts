@@ -66,7 +66,7 @@ testCase("une localité d'un pays secret ne peut pas être exposée publiquement
     editorialStatus: "approved"
   };
   assert.ok(validateSettlements([hidden], [], context).some((issue) => issue.includes("pays secret")));
-  assert.deepEqual(listVisibleSettlements([hidden], new Set()).length, 0);
+  assert.deepEqual(listVisibleSettlements([hidden], new Set(), context.secretCountryKeys).length, 0);
 });
 
 testCase("les brouillons et localités secrètes restent masqués avant découverte", () => {
@@ -99,9 +99,9 @@ testCase("les brouillons et localités secrètes restent masqués avant découve
       editorialStatus: "draft"
     }
   ];
-  assert.deepEqual(listVisibleSettlements(entries, new Set()).map((entry) => entry.key), ["aureval"]);
+  assert.deepEqual(listVisibleSettlements(entries, new Set(), context.secretCountryKeys).map((entry) => entry.key), ["aureval"]);
   assert.deepEqual(
-    listVisibleSettlements(entries, new Set(["umbrelune_hidden_01"])).map((entry) => entry.key),
+    listVisibleSettlements(entries, new Set(["umbrelune_hidden_01"]), context.secretCountryKeys).map((entry) => entry.key),
     ["aureval", "secret_village"]
   );
 });

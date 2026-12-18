@@ -151,10 +151,12 @@ export function validateSettlements(
 
 export function listVisibleSettlements(
   entries: readonly SettlementDefinition[],
-  discoveredCountryKeys: ReadonlySet<string>
+  discoveredCountryKeys: ReadonlySet<string>,
+  secretCountryKeys: ReadonlySet<string> = new Set()
 ): readonly SettlementDefinition[] {
   return entries.filter((entry) =>
     entry.editorialStatus === "approved" &&
+    (!secretCountryKeys.has(entry.countryKey) || discoveredCountryKeys.has(entry.countryKey)) &&
     (entry.visibility === "public" || discoveredCountryKeys.has(entry.countryKey))
   );
 }

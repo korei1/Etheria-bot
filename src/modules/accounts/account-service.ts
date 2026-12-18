@@ -85,6 +85,44 @@ export async function getOrCreateAccount(
       };
     }
 
+    // La capacité est globale : le verrou transactionnel empêche deux inscriptions
+    // simultanées de dépasser la limite configurée.
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+      ["etheria:player-capacity"]
+    );
+
+    let maxPlayers: number | null = null;
+    let configuredCapacity: unknown;
+    try {
+      const capacitySetting = await client.query<{ value: unknown }>(
+        "SELECT value FROM admin_settings WHERE namespace='server' AND setting_key='max_players' LIMIT 1"
+      );
+      configuredCapacity = capacitySetting.rows[0]?.value;
+    } catch (error) {
+      // Les environnements sans le panneau d'administration restent en capacité illimitée.
+      if (!(typeof error === "object" && error !== null && "code" in error &&
+          (error as { code: unknown }).code === "42P01")) throw error;
+    }
+    if (configuredCapacity !== undefined && configuredCapacity !== null) {
+      if (typeof configuredCapacity !== "number" ||
+          !Number.isSafeInteger(configuredCapacity) ||
+          configuredCapacity < 1) {
+        throw new Error("Le paramètre server.max_players doit être un entier positif ou null.");
+      }
+      maxPlayers = configuredCapacity;
+    }
+
+    if (maxPlayers !== null) {
+      const countResult = await client.query<{ count: number }>(
+        "SELECT COUNT(*)::int AS count FROM accounts"
+      );
+      const currentPlayers = countResult.rows[0]?.count ?? 0;
+      if (currentPlayers >= maxPlayers) {
+        throw new Error("Etheria a atteint sa capacité maximale de joueurs. Les inscriptions sont temporairement fermées.");
+      }
+    }
+
     const accountResult = await client.query<{ id: string }>(
       "INSERT INTO accounts DEFAULT VALUES RETURNING id"
     );

@@ -372,3 +372,95 @@ export async function approvePersistedEditorialSpecies(
     client.release();
   }
 }
+
+
+/**
+ * Modification complète d'une fiche d'espèce par l'administration.
+ * Verrouille la ligne, vérifie la révision et conserve les transitions de disponibilité.
+ */
+export async function updatePersistedSpeciesDefinition(
+  pool: Pool,
+  input: {
+    speciesKey: string;
+    displayName: string;
+    regionKey: string;
+    element: string;
+    editorialStatus: CompanionSpeciesEditorialStatus;
+    availabilityStatus: CompanionSpeciesAvailabilityStatus;
+    expectedRevision: number;
+    actorAccountId?: string | null;
+    idempotencyKey?: string;
+  }
+): Promise<{ revision: number; availabilityStatus: CompanionSpeciesAvailabilityStatus }> {
+  if (!input.speciesKey.trim() || !input.displayName.trim() || !input.regionKey.trim() ||
+      !Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) {
+    throw new CompanionSpeciesCatalogRepositoryError("Fiche d'espèce ou révision attendue invalide.");
+  }
+  if (!["eau", "feu", "electrique", "terre", "air", "magie", "psy", "ombre"].includes(input.element)) {
+    throw new CompanionSpeciesCatalogRepositoryError("Élément inconnu.");
+  }
+  const transitions: Readonly<Record<CompanionSpeciesAvailabilityStatus, readonly CompanionSpeciesAvailabilityStatus[]>> = {
+    unavailable: ["discoverable", "retired"],
+    discoverable: ["available", "retired"],
+    available: ["retired"],
+    retired: []
+  };
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const selected = await client.query<SpeciesRow>(
+      "SELECT species_key, display_name, region_key, element, editorial_status, availability_status, revision FROM companion_species_catalog WHERE species_key=$1 FOR UPDATE",
+      [input.speciesKey]
+    );
+    const current = selected.rows[0];
+    if (!current) throw new CompanionSpeciesCatalogRepositoryError("Espèce inconnue.");
+    if (current.revision !== input.expectedRevision) {
+      throw new CompanionSpeciesCatalogRepositoryError("La fiche a changé : rechargez-la avant de la modifier.");
+    }
+    if (input.editorialStatus === "draft" && input.availabilityStatus !== "unavailable") {
+      throw new CompanionSpeciesCatalogRepositoryError("Une espèce en brouillon doit rester indisponible.");
+    }
+    if (current.availability_status !== input.availabilityStatus) {
+      if (input.editorialStatus !== "approved") {
+        throw new CompanionSpeciesCatalogRepositoryError("Une espèce doit être approuvée avant sa disponibilité.");
+      }
+      if (!transitions[current.availability_status].includes(input.availabilityStatus)) {
+        throw new CompanionSpeciesCatalogRepositoryError("Transition de disponibilité interdite.");
+      }
+    }
+    const before = {
+      displayName: current.display_name,
+      regionKey: current.region_key,
+      element: current.element,
+      editorialStatus: current.editorial_status,
+      availabilityStatus: current.availability_status,
+      revision: current.revision
+    };
+    const updated = await client.query<{ revision: number; availability_status: CompanionSpeciesAvailabilityStatus }>(
+      "UPDATE companion_species_catalog SET display_name=$2,region_key=$3,element=$4,editorial_status=$5,availability_status=$6,revision=revision+1,updated_at=NOW() WHERE species_key=$1 RETURNING revision,availability_status",
+      [input.speciesKey,input.displayName.trim(),input.regionKey,input.element,input.editorialStatus,input.availabilityStatus]
+    );
+    const next = updated.rows[0]!;
+    const action = next.availability_status === "retired"
+      ? "species_retired"
+      : current.availability_status !== next.availability_status
+        ? "species_availability_changed"
+        : "species_updated";
+    await client.query(
+      "INSERT INTO companion_species_admin_events (actor_account_id,action,entity_type,entity_key,revision,before_state,after_state,idempotency_key) VALUES($1,$2,'species',$3,$4,$5::jsonb,$6::jsonb,$7::uuid)",
+      [input.actorAccountId ?? null,action,input.speciesKey,next.revision,
+       JSON.stringify(before),
+       JSON.stringify({displayName:input.displayName.trim(),regionKey:input.regionKey,
+         element:input.element,editorialStatus:input.editorialStatus,
+         availabilityStatus:next.availability_status,revision:next.revision}),
+       input.idempotencyKey ?? null]
+    );
+    await client.query("COMMIT");
+    return {revision:next.revision,availabilityStatus:next.availability_status};
+  } catch(error) {
+    await client.query("ROLLBACK").catch(()=>undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}

@@ -117,6 +117,32 @@ test("une première conversation PNJ révèle le lieu et persiste les choix", {
     );
     await setupClient.query(settlementMigration);
 
+    const travelMigration = await readFile(
+      new URL("../src/database/migrations/0029_world_travel_links.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(travelMigration);
+    const worldClockMigration = await readFile(
+      new URL("../src/database/migrations/0032_world_clock_and_time_zones.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(worldClockMigration);
+    const npcScheduleMigration = await readFile(
+      new URL("../src/database/migrations/0033_npc_local_presence_schedules.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(npcScheduleMigration);
+    const npcActivitiesMigration = await readFile(
+      new URL("../src/database/migrations/0034_npc_daily_activities.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(npcActivitiesMigration);
+    const npcTravelMigration = await readFile(
+      new URL("../src/database/migrations/0035_npc_travel_plans.sql", import.meta.url),
+      "utf8"
+    );
+    await setupClient.query(npcTravelMigration);
+
     const settlementId = randomUUID();
     const hiddenSettlementId = randomUUID();
     await setupClient.query(
@@ -260,7 +286,7 @@ test("une première conversation PNJ révèle le lieu et persiste les choix", {
     );
     assert.deepEqual(
       discoveries.rows.map((row) => row.target_kind).sort(),
-      ["country", "spawn_zone"]
+      ["country", "settlement", "spawn_zone"]
     );
   } finally {
     await appPool?.end();

@@ -51,3 +51,15 @@ Le client `SweetTeaEconomyClient` et les documents associés sont des éléments
 - Le service doit être appelé côté serveur avec un pool PostgreSQL privé. Ne jamais exposer la connexion PostgreSQL ni un secret de service au navigateur.
 - Les politiques RLS et l'architecture d'accès API devront être vérifiées avant d'exposer des données à un client web.
 - Les migrations suivantes doivent être examinées et appliquées de façon contrôlée avant d'utiliser les tables de jeu correspondantes.
+
+
+## Capacité des inscriptions
+
+La capacité maximale se configure depuis le panneau privé, dans **Configuration → Paramètres du jeu** :
+
+- Espace : `server`
+- Clé : `max_players`
+- Valeur : un entier positif, par exemple `500`
+- Valeur `null` ou paramètre absent : capacité illimitée.
+
+La limite s'applique au nombre total de comptes joueurs et est vérifiée au moment de créer un nouveau compte Discord. Les connexions de comptes existants ne sont pas bloquées. Un verrou transactionnel global évite que plusieurs inscriptions simultanées dépassent la limite. Les environnements qui ne possèdent pas encore `admin_settings` restent en capacité illimitée.
