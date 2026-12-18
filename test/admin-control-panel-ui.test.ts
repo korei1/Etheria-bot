@@ -18,7 +18,7 @@ test("tous les identifiants DOM statiques utilisés par le script existent", () 
 
 test("les espaces privés de gestion sont présents", () => {
   for (const id of ["page-world", "page-companions", "page-settings", "world-clock-form", "world-clock-speed", "world-clock-paused", "law-form", "institution-form", "species-form", "admin-user-form", "admin-reset-form", "setting-form"]) {
-    assert.match(html, new RegExp("id=[\\"']" + id + "[\\"']"));
+    assert.ok(html.includes('id="' + id + '"') || html.includes('id=' + String.fromCharCode(39) + id + String.fromCharCode(39)));
   }
 });
 
